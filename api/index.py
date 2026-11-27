@@ -90,7 +90,7 @@ class handler(BaseHTTPRequestHandler):
 
             if error:
                 html = f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>授權失敗 - Carry Studio</title>
+<html><head><meta charset="utf-8"><link rel="icon" href="/favicon.ico"><title>授權失敗 - Carry Studio</title>
 <style>body{{font-family:sans-serif;max-width:600px;margin:50px auto;padding:20px;line-height:1.6;}}</style>
 </head><body>
 <h2 style="color:#e53e3e;">❌ 授權失敗</h2>
@@ -153,7 +153,7 @@ class handler(BaseHTTPRequestHandler):
 <html>
 <head>
     <meta charset="utf-8">
-    <title>Carry Studio - TikTok 授權成功</title>
+    <link rel="icon" href="/favicon.ico"><title>Carry Studio - TikTok 授權成功</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>
         body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 680px; margin: 40px auto; padding: 24px; background: #0f172a; color: #f8fafc; line-height: 1.6; border-radius: 12px; }}
@@ -267,7 +267,7 @@ class handler(BaseHTTPRequestHandler):
 <html>
 <head>
     <meta charset="utf-8">
-    <title>Carry Studio - 已傳到收件匣</title>
+    <link rel="icon" href="/favicon.ico"><title>Carry Studio - 已傳到收件匣</title>
     <style>
         body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 680px; margin: 40px auto; padding: 24px; background: #0f172a; color: #f8fafc; line-height: 1.6; border-radius: 12px; }}
         h1 {{ color: #22c55e; }}

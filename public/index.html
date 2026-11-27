@@ -3,65 +3,247 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Carry Studio | Creator Workflow</title>
+  <title>Carry Studio | Photo Carousel Workflow for Creators</title>
+  <meta name="description" content="Carry Studio is a creator workflow tool that researches topics, designs multi-photo carousels and sends them to TikTok as drafts, so the creator reviews and posts them in the TikTok app.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta property="og:title" content="Carry Studio">
+  <meta property="og:description" content="Research, design and send photo carousel drafts to TikTok, then review and post them yourself.">
+  <meta property="og:image" content="https://studio.carry-digital-nomad.in.net/icon-512.png">
   <style>
+    :root {
+      --bg: #12141f;
+      --bg-2: #181b2b;
+      --card: #1e2236;
+      --line: #2d3250;
+      --text: #f2f0ec;
+      --muted: #a9adc2;
+      --accent: #f6a24c;
+      --accent-2: #e8784a;
+      --gold: #fac470;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #0d1117;
-      color: #e6edf3;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      text-align: center;
-      padding: 24px;
-    }
-    .badge {
-      display: inline-block;
-      padding: 6px 14px;
-      font-size: 13px;
-      font-weight: 600;
-      color: #58a6ff;
-      background: rgba(56, 139, 253, 0.15);
-      border: 1px solid rgba(56, 139, 253, 0.3);
-      border-radius: 20px;
-      margin-bottom: 20px;
-    }
-    h1 {
-      font-size: 42px;
-      margin: 0 0 16px;
-      background: linear-gradient(135deg, #ffffff 0%, #8b949e 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    p {
-      color: #8b949e;
-      font-size: 18px;
-      max-width: 600px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
       line-height: 1.6;
-      margin: 0 0 32px;
     }
-    .links a {
-      color: #58a6ff;
-      text-decoration: none;
-      margin: 0 16px;
-      font-size: 15px;
-      font-weight: 500;
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+
+    /* Header */
+    header {
+      position: sticky; top: 0; z-index: 10;
+      background: rgba(18, 20, 31, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--line);
     }
-    .links a:hover {
-      text-decoration: underline;
+    .nav { display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; font-size: 18px; }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 36px; height: 36px; border-radius: 9px; }
+    .nav ul { list-style: none; display: flex; gap: 22px; margin: 0; padding: 0; font-size: 14px; }
+    .nav ul a { color: var(--muted); }
+    .nav ul a:hover { color: var(--text); text-decoration: none; }
+    @media (max-width: 760px) { .nav ul { display: none; } }
+
+    /* Hero */
+    .hero { padding: 80px 0 64px; display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 48px; align-items: center; }
+    .hero h1 { font-size: 46px; line-height: 1.15; margin: 0 0 18px; }
+    .hero h1 span { color: var(--accent); }
+    .hero p { color: var(--muted); font-size: 18px; margin: 0 0 28px; }
+    .hero-icon { justify-self: center; width: 100%; max-width: 360px; border-radius: 22%; box-shadow: 0 30px 80px rgba(246, 162, 76, 0.18); }
+    .btns { display: flex; flex-wrap: wrap; gap: 12px; }
+    .btn { display: inline-block; padding: 12px 22px; border-radius: 10px; font-weight: 600; font-size: 15px; }
+    .btn:hover { text-decoration: none; filter: brightness(1.08); }
+    .btn-primary { background: linear-gradient(135deg, var(--gold), var(--accent-2)); color: #1b1620; }
+    .btn-ghost { border: 1px solid var(--line); color: var(--text); }
+    @media (max-width: 860px) {
+      .hero { grid-template-columns: 1fr; padding-top: 48px; }
+      .hero h1 { font-size: 34px; }
+      .hero-icon { max-width: 220px; order: -1; }
     }
+
+    section { padding: 64px 0; border-top: 1px solid var(--line); }
+    section h2 { font-size: 30px; margin: 0 0 10px; }
+    .lead { color: var(--muted); max-width: 680px; margin: 0 0 36px; }
+
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+    .card h3 { margin: 0 0 8px; font-size: 18px; }
+    .card p { margin: 0; color: var(--muted); font-size: 15px; }
+    .card .ico { font-size: 26px; margin-bottom: 10px; }
+
+    .steps { counter-reset: step; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+    @media (max-width: 860px) { .steps { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 520px) { .steps { grid-template-columns: 1fr; } }
+    .step { background: var(--bg-2); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+    .step::before {
+      counter-increment: step; content: counter(step);
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 32px; height: 32px; border-radius: 50%;
+      background: var(--accent); color: #1b1620; font-weight: 700; margin-bottom: 12px;
+    }
+    .step h3 { margin: 0 0 6px; font-size: 17px; }
+    .step p { margin: 0; color: var(--muted); font-size: 14px; }
+
+    .gallery { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+    @media (max-width: 860px) { .gallery { grid-template-columns: repeat(3, 1fr); } }
+    .gallery img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+    .caption { color: var(--muted); font-size: 13px; margin-top: 12px; }
+
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--text); }
+    td { color: var(--muted); }
+    code { background: var(--bg-2); padding: 2px 6px; border-radius: 6px; color: var(--gold); font-size: 13px; }
+    ul.check { padding-left: 0; list-style: none; margin: 0; }
+    ul.check li { padding-left: 26px; position: relative; margin-bottom: 10px; color: var(--muted); }
+    ul.check li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+
+    details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; margin-bottom: 12px; }
+    summary { cursor: pointer; font-weight: 600; }
+    details p { color: var(--muted); margin: 10px 0 0; }
+
+    footer { border-top: 1px solid var(--line); padding: 36px 0; color: var(--muted); font-size: 14px; }
+    .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: center; }
+    .foot nav a { color: var(--muted); margin-left: 18px; }
+    .foot nav a:first-child { margin-left: 0; }
   </style>
 </head>
 <body>
-  <div class="badge">Internal Creator Workflow</div>
-  <h1>Carry Studio</h1>
-  <p>Automated market research, visual design, and photo carousel publishing for TikTok content creators (@carry.vietnam.tw).</p>
-  <div class="links">
-    <a href="/terms/">Terms of Service</a>
-    <a href="/privacy/">Privacy Policy</a>
-  </div>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="/"><img src="/logo.png" alt="Carry Studio logo" width="36" height="36">Carry Studio</a>
+      <ul>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#how-it-works">How it works</a></li>
+        <li><a href="#examples">Examples</a></li>
+        <li><a href="#tiktok">TikTok integration</a></li>
+        <li><a href="#faq">FAQ</a></li>
+        <li><a href="#contact">Contact</a></li>
+      </ul>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap hero">
+      <div>
+        <h1>Plan, design and send <span>photo carousels</span> to TikTok as drafts.</h1>
+        <p>Carry Studio is a creator workflow tool for the travel and lifestyle account <strong>@carry.vietnam.tw</strong>. It researches topics, lays out multi-photo carousels with captions, and sends the finished set to the creator's TikTok inbox. The creator then reviews, edits and posts it in the TikTok app.</p>
+        <div class="btns">
+          <a class="btn btn-primary" href="#how-it-works">See how it works</a>
+          <a class="btn btn-ghost" href="#examples">View example carousel</a>
+        </div>
+      </div>
+      <img class="hero-icon" src="/icon-512.png" alt="Carry Studio app icon" width="512" height="512">
+    </div>
+
+    <section id="features">
+      <div class="wrap">
+        <h2>Features</h2>
+        <p class="lead">Everything a small creator team needs to go from an idea to a finished carousel, while the creator stays in control of what gets posted.</p>
+        <div class="grid">
+          <div class="card"><div class="ico">🔎</div><h3>Topic research</h3><p>Collects trending travel and daily-life topics for Vietnam and Taiwan audiences, and ranks them by how useful they are for followers.</p></div>
+          <div class="card"><div class="ico">🖼️</div><h3>Carousel design</h3><p>Builds 4–10 slide photo carousels at 1080×1350 with consistent fonts, colours and readable captions on every slide.</p></div>
+          <div class="card"><div class="ico">✍️</div><h3>Caption & hashtag drafts</h3><p>Writes a post caption and suggested hashtags for each carousel. The creator can edit everything before posting.</p></div>
+          <div class="card"><div class="ico">📅</div><h3>Content calendar</h3><p>Keeps a schedule of upcoming carousels, so the team knows what is planned for each day and what is waiting for review.</p></div>
+          <div class="card"><div class="ico">📥</div><h3>Send to TikTok drafts</h3><p>Uploads the finished photos to the creator's TikTok inbox as a draft. Nothing is posted publicly without the creator.</p></div>
+          <div class="card"><div class="ico">📊</div><h3>Library & tracking</h3><p>Stores every carousel with its status (draft, sent, posted), so the team never sends the same post twice.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how-it-works">
+      <div class="wrap">
+        <h2>How it works</h2>
+        <p class="lead">Four steps from idea to a post the creator publishes themselves.</p>
+        <div class="steps">
+          <div class="step"><h3>Pick a topic</h3><p>Choose from researched topic ideas or enter your own subject.</p></div>
+          <div class="step"><h3>Generate the carousel</h3><p>Carry Studio lays out the slides and writes the caption, then shows a full preview.</p></div>
+          <div class="step"><h3>Connect TikTok</h3><p>Sign in with TikTok (Login Kit) once to authorise uploading drafts to your account.</p></div>
+          <div class="step"><h3>Review & post in TikTok</h3><p>The carousel arrives in your TikTok inbox. Edit the caption, choose privacy settings, and post when you are ready.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="examples">
+      <div class="wrap">
+        <h2>Example carousel</h2>
+        <p class="lead">A sample 6-slide carousel produced by Carry Studio. This is the same set used to test sending drafts to TikTok.</p>
+        <div class="gallery">
+          <img src="/slides/slide_01.jpg" alt="Example carousel slide 1" loading="lazy">
+          <img src="/slides/slide_02.jpg" alt="Example carousel slide 2" loading="lazy">
+          <img src="/slides/slide_03.jpg" alt="Example carousel slide 3" loading="lazy">
+          <img src="/slides/slide_04.jpg" alt="Example carousel slide 4" loading="lazy">
+          <img src="/slides/slide_05.jpg" alt="Example carousel slide 5" loading="lazy">
+          <img src="/slides/slide_06.jpg" alt="Example carousel slide 6" loading="lazy">
+        </div>
+        <p class="caption">Slides are 1080×1350 JPEG images, the format TikTok uses for photo posts.</p>
+      </div>
+    </section>
+
+    <section id="tiktok">
+      <div class="wrap">
+        <h2>TikTok integration</h2>
+        <p class="lead">Carry Studio uses the official TikTok for Developers APIs and only asks for the permissions it needs.</p>
+        <div class="split">
+          <div class="card">
+            <table>
+              <tr><th>Product / scope</th><th>What Carry Studio uses it for</th></tr>
+              <tr><td><strong>Login Kit</strong><br><code>user.info.basic</code></td><td>Signs the creator in with TikTok and identifies the connected account (open ID), so drafts go to the right TikTok account.</td></tr>
+              <tr><td><strong>Content Posting API</strong><br><code>video.upload</code></td><td>Uploads finished carousel photos to the creator's TikTok inbox as a draft (Upload to TikTok). The creator completes and posts it in the TikTok app.</td></tr>
+            </table>
+          </div>
+          <div class="card">
+            <h3>What we do not do</h3>
+            <ul class="check">
+              <li>We never post publicly on the creator's behalf. Every post is finished and published by the creator in TikTok.</li>
+              <li>We do not read followers, messages, or other users' data.</li>
+              <li>Access tokens are stored privately and are never shared or sold.</li>
+              <li>The creator can disconnect at any time from TikTok's settings under <em>Security & permissions → Apps</em>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <h2>FAQ</h2>
+        <details><summary>Who is Carry Studio for?</summary><p>It is built for the creator team behind @carry.vietnam.tw, which shares travel and daily-life tips for Vietnam and Taiwan. It is used to prepare carousels for that account.</p></details>
+        <details><summary>Does Carry Studio post to TikTok automatically?</summary><p>No. Carry Studio only sends carousels to the TikTok inbox as drafts. The creator opens the draft in the TikTok app, can edit it, and decides whether and when to post.</p></details>
+        <details><summary>What data does Carry Studio store?</summary><p>Only the account identifier returned by TikTok (open ID) and the access token needed to upload drafts. Details are in our <a href="/privacy/">Privacy Policy</a>.</p></details>
+        <details><summary>How do I disconnect my TikTok account?</summary><p>In the TikTok app, go to Settings and privacy → Security & permissions → Apps and permissions, and remove Carry Studio. Its access ends immediately.</p></details>
+      </div>
+    </section>
+
+    <section id="contact">
+      <div class="wrap">
+        <h2>Contact</h2>
+        <p class="lead">Questions about Carry Studio, your data, or a carousel? Send a direct message to <a href="https://www.tiktok.com/@carry.vietnam.tw" rel="noopener">@carry.vietnam.tw on TikTok</a> and the team will reply.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot">
+      <span>© 2026 Carry Studio</span>
+      <nav>
+        <a href="/terms/">Terms of Service</a>
+        <a href="/privacy/">Privacy Policy</a>
+        <a href="#contact">Contact</a>
+      </nav>
+    </div>
+  </footer>
 </body>
 </html>
