@@ -38,6 +38,7 @@
       color: #8b949e;
       font-size: 15px;
     }
+    code { background: #0d1117; padding: 1px 6px; border-radius: 5px; color: #e6edf3; }
     ul {
       padding-left: 24px;
     }
@@ -57,19 +58,20 @@
   <div class="container">
     <a href="/" class="back"><img src="/logo.png" alt="Carry Studio logo" width="28" height="28" style="vertical-align:middle;border-radius:7px;margin-right:8px">← Back to Carry Studio</a>
     <h1>Privacy Policy for Carry Studio</h1>
-    <p><strong>Effective Date:</strong> October 20, 2026</p>
+    <p><strong>Effective Date:</strong> October 20, 2026 &nbsp;·&nbsp; <strong>Last updated:</strong> November 28, 2026</p>
 
     <h2>1. Information We Collect</h2>
     <p>Carry Studio is an internal creator workflow tool. We only process:</p>
     <ul>
-      <li>User authorization credentials (OAuth 2.0 access tokens) required to interact with the TikTok API.</li>
+      <li>The TikTok account identifier (open ID) and OAuth 2.0 access and refresh tokens returned when the creator signs in with TikTok (scopes <code>user.info.basic</code> and <code>video.upload</code>).</li>
       <li>Carousel media files (1080x1350 JPEG images) and localized text captions for posting purposes.</li>
     </ul>
 
     <h2>2. How Information is Used</h2>
     <ul>
       <li>Authenticate and communicate securely with the TikTok Developer Platform on your behalf.</li>
-      <li>Upload photo media packages and schedule carousels to the designated TikTok account (@carry.vietnam.tw).</li>
+      <li>Upload finished carousel photos to the connected TikTok account's inbox as drafts. The creator reviews, edits and posts each draft in the TikTok app; Carry Studio does not post publicly on its own.</li>
+      <li>We do not use TikTok data for advertising, profiling, or any purpose other than sending drafts the creator asked for.</li>
     </ul>
 
     <h2>3. Data Storage & Security</h2>
@@ -80,11 +82,18 @@
       <li>We never sell, rent, or transmit personal credentials to unauthorized third parties.</li>
     </ul>
 
-    <h2>4. Third-Party Services</h2>
+    <h2>4. Data Retention &amp; Deletion</h2>
+    <ul>
+      <li>Access tokens are kept only while the TikTok account stays connected. They are deleted when the creator disconnects the account in Carry Studio. If access is revoked in TikTok instead, the stored token stops working immediately and is deleted on request.</li>
+      <li>You can revoke access at any time in the TikTok app: Settings and privacy → Security &amp; permissions → Apps and permissions → remove Carry Studio.</li>
+      <li>To ask us to delete any data we hold about you, contact us as described below. We delete it within 30 days.</li>
+    </ul>
+
+    <h2>5. Third-Party Services</h2>
     <p>Carry Studio connects to TikTok via the official TikTok Developer Platform. For information on how TikTok processes your data, please refer to TikTok's official Privacy Policy.</p>
 
-    <h2>5. Contact Us</h2>
-    <p>For any privacy-related questions or inquiries, please contact the repository administrator.</p>
+    <h2>6. Contact Us</h2>
+    <p>For privacy questions or data deletion requests, send a direct message to <a href="https://www.tiktok.com/@carry.vietnam.tw" rel="noopener">@carry.vietnam.tw on TikTok</a>. We reply within 7 days.</p>
   </div>
 </body>
 </html>

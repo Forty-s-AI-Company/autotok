@@ -50,7 +50,7 @@ App 未通過審核時，直接發布（`DIRECT_POST`）只能送私人，且帳
 
 ## 目前卡在哪
 
-1. **App 審核**：已送審（2026-10-28，In review），等待結果。通過前走收件匣模式，不使用直接發布。
+1. **App 審核**：2026-11-27 第二次退件，理由是網站 favicon 與 App 圖示不一致、Website URL 只是 landing page。2026-11-28 已補上 favicon、改成完整首頁、補齊隱私權政策的保存與刪除說明和聯絡方式，尚未重新送審。最大風險是 App Review Guidelines 寫明「Apps must not be for private or personal use」，而本專案只發到自己的帳號（審核說明也寫 internal tool）；這點改網站修不掉。通過前走收件匣模式，不使用直接發布。
 2. **網域驗證與圖片託管**：已完成。根網域 `carry-digital-nomad.in.net` 已驗證，圖片網址前綴目前仍用舊子網域 `autotok.…/media`（已驗證、已實測）；改用新子網域 `studio.…` 尚未測試。
 3. **回呼網址**：TikTok 不接受 `http://127.0.0.1`，改由 Vercel 授權頁（`api/index.py`）轉送到本機 `127.0.0.1:31026`。
 
