@@ -15,7 +15,9 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from app.campaigns import active_campaign, campaign_brief, list_campaigns, record_campaign_post
 from app.config import AppSettings, redact_sensitive
+from app.copywriting import refresh_if_due
 from app.markets import SLOT_KINDS, MarketProfile
 from app.models import CarouselPostPackage, ContentSlot, PostStatus
 from app.notify import send_notification
@@ -84,17 +86,28 @@ class Executors:
 
 def _default_research(repo: PostStateRepository, cfg: AppSettings, account_id: str, market: MarketProfile) -> str:
     try:
-        return run_research(repo, account_id=account_id, market=market, provider=LlmWebSearchProvider(cfg, market), max_cases=30)
+        summary = run_research(repo, account_id=account_id, market=market, provider=LlmWebSearchProvider(cfg, market), max_cases=30)
     except NoCasesFoundError:
         # 沒找到新案例不是故障：沿用資料庫既有案例，不要每天失敗三次並發失敗通知
         existing = len(repo.list_research_cases(days=CASE_WINDOW_DAYS))
-        return f"這次沒有找到新案例，沿用資料庫既有的 {existing} 筆"
+        summary = f"這次沒有找到新案例，沿用資料庫既有的 {existing} 筆"
+    copy = refresh_if_due(repo, cfg, account_id, market)  # 文案手法庫每 7 天更新一次；失敗不影響研究
+    return f"{summary}；{copy}" if copy else summary
 
 
 def _default_produce(
     repo: PostStateRepository, cfg: AppSettings, root: Path, account_id: str, date_str: str, slot: ContentSlot
 ) -> str:
     market = repo.get_market_profile(account_id)
+    campaign = active_campaign(repo, account_id, slot, date.fromisoformat(date_str))
+    if campaign is not None:  # 主題活動優先於一般選題
+        pkg = produce_post(
+            repo, cfg, root, account_id=account_id, date_str=date_str, slot=slot, engine="codex", count=None,
+            brief=campaign_brief(campaign, date.fromisoformat(date_str)),
+        )  # fmt: skip
+        record_campaign_post(repo, account_id, campaign.campaign_id, pkg.post_id, pkg.zh_tw_title)
+        summary = f"{pkg.post_id}：{pkg.slide_count} 張，主題活動「{campaign.theme[:20]}」：{pkg.zh_tw_title[:30]}"
+        return _review_notice(repo, cfg, account_id, pkg, summary)
     reused = False
     topic = pick_idea(repo, account_id, slot)  # 手動題目點子優先
     why = ""
@@ -116,6 +129,11 @@ def _default_produce(
     else:
         mark_topic_used(repo, account_id, topic)
     summary = f"{pkg.post_id}：{pkg.slide_count} 張，題目「{topic.title_zh_tw[:30]}」" + ("（舊題目換新切角）" if reused else "")
+    return _review_notice(repo, cfg, account_id, pkg, summary)
+
+
+def _review_notice(repo: PostStateRepository, cfg: AppSettings, account_id: str, pkg: CarouselPostPackage, summary: str) -> str:
+    """貼文停在待審稿時通知使用者，並在摘要標註。"""
     if pkg.status == PostStatus.READY_TO_REVIEW:
         account = repo.get_account(account_id)
         handle = account.handle if account else account_id
@@ -321,6 +339,7 @@ def plan(
         actions.append(Action(aid, handle, "research", today.isoformat(), due, state, "研究爆款案例", date_str=today.isoformat(), attempts=attempts))
 
         # 製作今天（補做）與明天的內容
+        campaigns = list_campaigns(repo, aid)
         for d in (today, today + timedelta(days=1)):
             for slot in SLOT_KINDS:
                 if not market.is_active(slot):
@@ -338,8 +357,10 @@ def plan(
                     state, attempts = "done", 0  # 時段已被順延過來的貼文佔用，不再做新貼文
                 else:
                     state, attempts = _state_from_rows(repo.job_rows(account_id=aid, job="auto_produce", label=post_id), due, now)
+                camp = max((c for c in campaigns if c.covers(slot, d)), key=lambda c: c.created_at, default=None)
+                theme = f"主題活動「{camp.theme[:20]}」" if camp else market.track_name(slot)
                 actions.append(
-                    Action(aid, handle, "produce", post_id, due, state, f"製作 {d.isoformat()} {market.time_for(slot)} {market.track_name(slot)}", slot=slot, date_str=d.isoformat(), attempts=attempts)
+                    Action(aid, handle, "produce", post_id, due, state, f"製作 {d.isoformat()} {market.time_for(slot)} {theme}", slot=slot, date_str=d.isoformat(), attempts=attempts)
                 )  # fmt: skip
 
         # 同步 Notion

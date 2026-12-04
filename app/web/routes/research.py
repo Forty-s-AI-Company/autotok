@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import csv
+from datetime import date, datetime
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 
+from app.campaigns import DURATION_LABEL, add_campaign, delete_campaign, list_campaigns, stop_campaign
+from app.copywriting import load_playbook, own_performance, run_copy_research
 from app.fit import CaseFit, score_case
 from app.markets import SLOT_KINDS
 from app.models import ContentSlot, EvidenceLevel, ResearchCase, SourceType
@@ -141,6 +145,12 @@ def research_view(
         keywords=market.seed_keywords,
         brief=market.content_brief,
         ideas=pending_ideas(repo, active.account_id),
+        campaigns=_campaign_views(repo, active.account_id, market),
+        durations=DURATION_LABEL,
+        today=datetime.now(ZoneInfo(market.timezone)).date().isoformat(),
+        tz=market.timezone,
+        playbook=load_playbook(repo, active.account_id),
+        perf=own_performance(repo.list_posts(account_id=active.account_id), repo.list_post_observations(include_mock=False)),
         slot_kinds=[(s.value, market.time_for(s), market.track_name(s)) for s in SLOT_KINDS],
     )
 
@@ -272,3 +282,89 @@ def research_send(request: Request, case_id: str = Form(...)) -> Response:
     resp = Response(status_code=200)
     resp.headers["HX-Redirect"] = f"/studio?topic={topic.topic_id}"
     return resp
+
+
+# ---------------------------------------------------------------------------
+# 主題活動
+# ---------------------------------------------------------------------------
+
+
+def _campaign_views(repo, account_id: str, market) -> list[dict[str, object]]:  # noqa: ANN001
+    today = datetime.now(ZoneInfo(market.timezone)).date()
+    names = {s.value: f"{market.time_for(s)} {market.track_name(s)}" for s in SLOT_KINDS}
+    views = []
+    for c in sorted(list_campaigns(repo, account_id), key=lambda c: c.created_at, reverse=True):
+        status = c.status(today)
+        views.append(
+            {
+                "c": c,
+                "status": status,
+                "kind": {"進行中": "ok", "未開始": "warn"}.get(status, ""),
+                "slots": "、".join(names.get(v, v) for v in c.slots),
+                "period": f"{c.start_date} ～ {c.end_date or '永久'}",
+            }
+        )
+    return views
+
+
+@router.post("/research/campaigns")
+async def campaign_add(request: Request) -> Response:
+    repo = request.app.state.repo
+    active = repo.get_active_account()
+    form = await request.form()
+    theme = str(form.get("theme", "")).strip()
+    if not theme:
+        return _toast("請輸入主題", "err")
+    slots = [s for s in SLOT_KINDS if form.get(f"slot_{s.value}") is not None]
+    if not slots:
+        return _toast("至少要選一個時段", "err")
+    try:
+        start = date.fromisoformat(str(form.get("start", "")).strip())
+    except ValueError:
+        return _toast("開始日期格式不正確", "err")
+    try:
+        c = add_campaign(
+            repo, active.account_id, theme=theme[:120], slots=slots, duration=str(form.get("duration", "7")),
+            start=start, details=str(form.get("details", ""))[:2000],
+        )  # fmt: skip
+    except ValueError as exc:
+        return _toast(str(exc), "err")
+    return _toast(f"已建立主題活動「{c.theme}」：{c.start_date} ～ {c.end_date or '永久'}", refresh=True)
+
+
+@router.post("/research/campaigns/stop")
+def campaign_stop(request: Request, campaign_id: str = Form(...)) -> Response:
+    repo = request.app.state.repo
+    ok = stop_campaign(repo, repo.get_active_account().account_id, campaign_id)
+    return _toast("已停止，這些時段回到一般選題" if ok else "找不到這個活動", "ok" if ok else "err", refresh=ok)
+
+
+@router.post("/research/campaigns/delete")
+def campaign_delete(request: Request, campaign_id: str = Form(...)) -> Response:
+    repo = request.app.state.repo
+    ok = delete_campaign(repo, repo.get_active_account().account_id, campaign_id)
+    return _toast("已刪除" if ok else "找不到這個活動", "ok" if ok else "err", refresh=ok)
+
+
+# ---------------------------------------------------------------------------
+# 文案手法庫
+# ---------------------------------------------------------------------------
+
+
+@router.post("/research/copy")
+def copy_refresh(request: Request) -> Response:
+    """立即做一次文案研究並更新手法庫（平常每 7 天會跟著每日研究自動更新）。"""
+    repo = request.app.state.repo
+    cfg = request.app.state.settings
+    active = repo.get_active_account()
+    market = repo.get_market_profile(active.account_id)
+
+    def job(handle) -> str:  # noqa: ANN001
+        handle.progress("正在研究爆款文案與 hashtag…")
+        return run_copy_research(repo, cfg, active.account_id, market)
+
+    try:
+        request.app.state.jobs.submit(account_id=active.account_id, job="copy_research", label="文案研究", fn=job)
+    except JobBusyError as exc:
+        return _toast(str(exc), "err")
+    return _toast("已開始文案研究，大約需要幾分鐘")

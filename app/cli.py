@@ -251,8 +251,8 @@ def build_parser() -> argparse.ArgumentParser:
     # 9b. scheduler（由系統排程每 10 分鐘呼叫 tick）
     sched_parser = sub.add_parser("scheduler", help="自動排程：依各帳號當地時間執行到期的研究、製作、同步與發布")
     sched_parser.add_argument(
-        "action", choices=["tick", "reschedule-overdue", "discard-overdue", "suggest-times"],
-        help="tick：執行一次到期的工作（冪等）；reschedule-overdue：把過期未發的可發布貼文排進之後的空檔；discard-overdue：把過期未發的貼文全部作廢；suggest-times：用演算法算每條內容線的最佳發文時間（加 --apply 套用）",
+        "action", choices=["tick", "reschedule-overdue", "discard-overdue", "suggest-times", "copy-research"],
+        help="tick：執行一次到期的工作（冪等）；reschedule-overdue：把過期未發的可發布貼文排進之後的空檔；discard-overdue：把過期未發的貼文全部作廢；suggest-times：用演算法算每條內容線的最佳發文時間（加 --apply 套用）；copy-research：立即研究爆款文案與 hashtag，更新文案手法庫",
     )  # fmt: skip
     sched_parser.add_argument("--dry-run", action="store_true", help="只列出規劃，不執行也不寫入")
     sched_parser.add_argument("--apply", action="store_true", help="suggest-times：把建議時間存進帳號設定")
@@ -582,6 +582,15 @@ def main(argv: list[str] | None = None) -> int:
                 ids = [args.account] if args.account else [a.account_id for a in repo.list_accounts()]
                 lines = [line for aid in ids for line in reschedule_overdue(repo, aid, now)]
                 print("\n".join(lines) or "沒有過期的貼文需要重新排程")
+                return 0
+            if args.action == "copy-research":
+                from app.copywriting import run_copy_research
+
+                repo = PostStateRepository(settings.sqlite_db_path)
+                for acc in repo.list_accounts():
+                    if args.account and acc.account_id != args.account:
+                        continue
+                    print(f"{acc.handle}：{run_copy_research(repo, settings, acc.account_id, repo.get_market_profile(acc.account_id))}")
                 return 0
             if args.action == "suggest-times":
                 from app.timing import apply_suggestion, suggest_slot_times

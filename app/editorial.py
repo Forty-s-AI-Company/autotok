@@ -145,6 +145,7 @@ class EditorialRequest:
     account_handle: str = ""
     brand_label: str = ""
     slide_count: int | None = None
+    copy_guide: str = ""  # 文案手法庫（app/copywriting.py），沒有就空白
 
 
 def build_prompt(req: EditorialRequest, feedback: str = "") -> str:
@@ -202,6 +203,8 @@ def build_prompt(req: EditorialRequest, feedback: str = "") -> str:
 }}
 cover_options 給 2 個，和第 1 頁（封面）的標題用不同的鉤子，例如提問、數字清單、直接講好處，讓人想往下滑。
 張數：{count_rule}。每頁文字要短，能清楚放進 1080×1350 圖片；每頁內容不得重複；場景描述彼此要有明顯差異。"""
+    if req.copy_guide:
+        prompt += f"\n\n{req.copy_guide}"
     if m.scene_style:
         prompt += f"\n圖片風格參考（用在 scene_prompt）：{m.scene_style}"
     if feedback:

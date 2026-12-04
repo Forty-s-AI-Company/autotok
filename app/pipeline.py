@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from app.config import AppSettings
+from app.copywriting import guide_for
 from app.editorial import (
     EditorialDraft,
     EditorialProvider,
@@ -84,6 +85,7 @@ def produce_post(
                 account_handle=account.handle,
                 brand_label=account.display_name,
                 slide_count=count,
+                copy_guide=guide_for(repo, account_id, f"{date_str}|{slot.value}"),
             )
         )
         draft_file = draft_path(root, date_str, post_id)

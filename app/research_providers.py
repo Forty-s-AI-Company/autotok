@@ -364,12 +364,15 @@ class LlmWebSearchProvider(SourceProvider):
         blocks = resp.json().get("content", [])
         return "\n".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text")
 
-    def collect_cases(self, *, max_cases: int = 30) -> list[ResearchCase]:
+    def ask(self, prompt: str) -> str:
+        """用同一個網搜後端問任意研究問題（文案研究也用這個）。"""
         avail = self.availability()
         if not avail.ok:
             raise RuntimeError(avail.reason)
-        prompt = build_search_prompt(self.market, max_cases)
-        text = self._run_codex(prompt) if self.backend() == "codex" else self._run_anthropic(prompt)
+        return self._run_codex(prompt) if self.backend() == "codex" else self._run_anthropic(prompt)
+
+    def collect_cases(self, *, max_cases: int = 30) -> list[ResearchCase]:
+        text = self.ask(build_search_prompt(self.market, max_cases))
         try:
             items = cases_from_payload(extract_json(text))
         except ValueError as exc:

@@ -55,6 +55,60 @@
   </div>
 </details>
 
+<details class="panel" id="campaigns" data-key="campaigns"{% if campaigns %} open{% endif %}>
+  <summary><h2>主題活動</h2><span class="badge-n">{{ campaigns|selectattr('status', 'equalto', '進行中')|list|length }}</span><span class="sp"></span>{{ icon('i-chev', 'chev') }}</summary>
+  <div class="pb stack">
+    <div class="small muted">指定一個主題和時段，活動期間這些時段每天自動依主題製作，而且不會重複已經做過的子題目。到期或停止後回到一般選題。</div>
+    <form class="stack" hx-post="/research/campaigns" hx-swap="none">
+      <input type="text" name="theme" maxlength="120" aria-label="主題" placeholder="主題，例如：在台灣過農曆新年的實用指南">
+      <textarea name="details" rows="2" aria-label="方向與重點" placeholder="方向與重點（可空白），例如：返鄉機票、年假規定、台灣年節習俗、想家的心情"></textarea>
+      <div class="row-flex small" style="flex-wrap:wrap">
+        <span class="muted">時段</span>
+        {% for value, hhmm, name in slot_kinds %}<label class="row-flex"><input type="checkbox" name="slot_{{ value }}"{% if loop.first %} checked{% endif %}> {{ hhmm }} {{ name }}</label>{% endfor %}
+      </div>
+      <div class="row-flex small" style="flex-wrap:wrap">
+        <label class="row-flex muted" for="cd">持續</label>
+        <select id="cd" name="duration">{% for k, label in durations.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
+        <label class="row-flex muted" for="cs">開始</label>
+        <input id="cs" type="date" name="start" value="{{ today }}">
+        <button class="btn primary" type="submit" data-busy="建立中…"><span class="bl">建立活動</span></button>
+      </div>
+    </form>
+    {% for v in campaigns %}
+    <div class="row-flex small" style="flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);padding-top:8px">
+      {{ chip(v.status, v.kind) }} <b style="font-weight:500">{{ v.c.theme }}</b>
+      <span class="muted">{{ v.slots }} · {{ v.period }} · 已做 {{ v.c.post_ids|length }} 篇</span>
+      <span class="sp"></span>
+      {% if v.status in ('進行中', '未開始') %}{{ action_btn('停止', '/research/campaigns/stop', busy='處理中…', vals={'campaign_id': v.c.campaign_id}, confirm='停止這個主題活動？之後這些時段回到一般選題。') }}{% endif %}
+      {{ action_btn('刪除', '/research/campaigns/delete', busy='處理中…', vals={'campaign_id': v.c.campaign_id}, confirm='刪除這個主題活動的紀錄？已做好的貼文不受影響。') }}
+    </div>
+    {% if v.c.used_titles %}<div class="small muted" style="padding-left:4px">做過：{{ v.c.used_titles[-5:]|join('、') }}{% if v.c.used_titles|length > 5 %}…{% endif %}</div>{% endif %}
+    {% endfor %}
+  </div>
+</details>
+
+<details class="panel" id="copybook" data-key="copybook">
+  <summary><h2>文案手法庫</h2>{% if playbook.version %}<span class="badge-n">第 {{ playbook.version }} 版</span>{% endif %}<span class="sp"></span>{{ icon('i-chev', 'chev') }}</summary>
+  <div class="pb stack">
+    <div class="small muted">每 7 天跟著每日研究自動研究一次爆款文案與 hashtag，再加上你在內容庫記錄的觀看數，整理成手法庫。每篇新文案都會參考，並輪流試不同的鉤子。</div>
+    <div class="row-flex small">
+      <span class="muted">{% if playbook.updated_at %}最近更新 {{ playbook.updated_at|localdt(tz) }}{% else %}還沒有建立{% endif %}</span>
+      <span class="sp"></span>
+      {{ action_btn('立即更新', '/research/copy', busy='研究中…', icon_name='i-refresh', title='馬上做一次文案研究（需要幾分鐘）') }}
+    </div>
+    {% if playbook.changes %}<div class="small"><b style="font-weight:500">這一版的變化</b><ul style="margin:4px 0;padding-left:18px">{% for x in playbook.changes %}<li>{{ x }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if playbook.hooks %}<div class="small"><b style="font-weight:500">鉤子手法</b><ul style="margin:4px 0;padding-left:18px">{% for h in playbook.hooks %}<li>{{ h.pattern }}{% if h.example %} <span class="muted">— {{ h.example }}</span>{% endif %}</li>{% endfor %}</ul></div>{% endif %}
+    {% if playbook.caption_structures %}<div class="small"><b style="font-weight:500">貼文結構</b><ul style="margin:4px 0;padding-left:18px">{% for x in playbook.caption_structures %}<li>{{ x }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if playbook.ctas %}<div class="small"><b style="font-weight:500">CTA</b><ul style="margin:4px 0;padding-left:18px">{% for x in playbook.ctas %}<li>{{ x }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if playbook.avoid %}<div class="small"><b style="font-weight:500">避免</b><ul style="margin:4px 0;padding-left:18px">{% for x in playbook.avoid %}<li>{{ x }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if playbook.hashtags %}<div class="small"><b style="font-weight:500">hashtag 建議池</b><div style="margin-top:4px">{% for h in playbook.hashtags %}<span class="mono" title="{{ h.kind }}：{{ h.note }}">{{ h.tag }}</span>{% if not loop.last %}、{% endif %}{% endfor %}</div></div>{% endif %}
+    <div class="small"><b style="font-weight:500">本帳號 hashtag 成效</b>
+      {% if perf.tags %}<div style="margin-top:4px">{% for s in perf.tags[:15] %}<span class="mono">{{ s.tag }}</span> {{ s.lift }}×<span class="muted">（{{ s.posts }} 篇）</span>{% if not loop.last %}、{% endif %}{% endfor %}</div>
+      {% else %}<div class="muted">還不夠資料。到內容庫替已發布的貼文記錄觀看數（每個 hashtag 至少 2 篇），這裡就會顯示哪些標籤表現好。</div>{% endif %}
+    </div>
+  </div>
+</details>
+
 <details class="panel" id="import" data-key="import">
   <summary><h2>匯入案例</h2><span class="sp"></span>{{ icon('i-chev', 'chev') }}</summary>
   <div class="pb">
