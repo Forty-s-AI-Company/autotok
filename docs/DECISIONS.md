@@ -136,3 +136,15 @@
 - **文案手法庫**（`app/copywriting.py`，研究頁「文案手法庫」，CLI `scheduler copy-research`）：每 7 天跟著每日研究跑一次網搜文案研究（鉤子、標題與貼文結構、CTA、hashtag、該避免的寫法），連同本帳號成效（內容庫記錄的觀看數 → 每個 hashtag 的平均觀看倍數、最好與最差的標題）交給 LLM 在目前手法庫上合併成新版本（保留有效、淘汰過時、加入新的）。每篇文案提示詞帶入手法庫，依日期＋時段輪流指定優先試的鉤子；hashtag 依「1–2 廣泛＋2 小眾或社群＋1 主題專屬」從建議池挑，成效好的優先、差的少用。存在 `copy_playbook:<account_id>`，上一版在 `copy_playbook_prev:<account_id>`。
 - **著作權**：只保存手法與自己改寫的示範句，不保存他人原文。
 - **限制**：TikTok 數據要靠網搜看到的公開頁面，數字可能不齊；本帳號成效要使用者在內容庫手動記錄觀看數才會有。
+
+## ADR-016：一次申請直接發布與成效讀取（取代 Metricool）
+
+- **日期**：2026-12-05
+- **狀態**：已送審
+- **背景**：使用者要用這套系統取代 Metricool：時間到自動公開發文、自動抓成效。前一版送審只申請 `video.upload`（送草稿），通過後仍不能自動公開發文。
+- **決策**：撤回送審，一次申請 `user.info.basic`、`video.upload`、`video.publish`（Direct Post）、`user.info.stats`、`video.list`。
+  - 網站 Studio 加「直接發布」：顯示 creator_info 的帳號、隱私從 TikTok 提供的選項選（不給預設，未選不能發）、留言、加音樂、商業內容揭露（品牌合作不能設私人）、同意條款文字。
+  - 網站「My posts」：帳號統計與自己公開貼文的觀看、讚、留言、分享（不保存）。
+  - 本機 `app/metrics.py`：每日研究時抓成效，依發文 24h／3 天／7 天寫入成效紀錄；收件匣草稿卡住時每 30 分鐘查一次，已在 TikTok 公開就自動標記已發布。設定頁加「重新授權」。
+- **限制**：審核前 TikTok 只允許直接發布到「私人帳號」（`unaudited_client_can_only_post_to_private_accounts`）；使用者不願把主帳號改私人，所以示範影片只呈現直接發布畫面與草稿上傳成功，並在送審說明註明。退件風險較高；之後若有私人測試帳號可補拍。
+- **通過後要做**：`.env` 設 `TIKTOK_POST_MODE=direct`、`TIKTOK_APP_AUDITED=true`，排程設定開「自動發布」，操作台重新授權一次（拿到 `video.publish`）。
