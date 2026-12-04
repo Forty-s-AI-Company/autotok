@@ -8,12 +8,14 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 
+from app.markets import SLOT_KINDS
 from app.scheduler import last_tick, next_action_text, plan, publish_mode
 from app.web.ui import templates, toast
 
 router = APIRouter()
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-RESULT_LABEL = {"ok": ("成功", "ok"), "error": ("失敗", "err"), "skipped": ("略過", ""), "missed": ("錯過", "err"), "running": ("進行中", "")}
+RESULT_LABEL = {"ok": ("成功", "ok"), "error": ("失敗", "err"), "skipped": ("略過", ""), "missed": ("錯過", "err"), "running": ("進行中", ""), "rescheduled": ("順延", "warn")}
+REVIEW_MODES = {"off": "不用審稿", "risky": "有風險提醒才審", "all": "每篇都要審"}
 
 
 @router.get("/schedule/panel", response_class=HTMLResponse)
@@ -41,11 +43,14 @@ def panel(request: Request) -> HTMLResponse:
                 "next": next_action_text(actions, acc.account_id, now, market.timezone) if market.auto_enabled else "",
                 "mode": publish_mode(repo, acc.account_id, market),
                 "recent": recent[:5],
+                "slots": [(s.value, market.time_for(s), market.track_name(s), market.is_active(s)) for s in SLOT_KINDS],
             }
         )
     tick = last_tick(repo)
     tz = rows[0]["market"].timezone if rows else "Asia/Taipei"
-    return templates.TemplateResponse(request, "_schedule_panel.html", {"request": request, "rows": rows, "tick": tick, "tz": tz})
+    return templates.TemplateResponse(
+        request, "_schedule_panel.html", {"request": request, "rows": rows, "tick": tick, "tz": tz, "review_modes": REVIEW_MODES}
+    )
 
 
 @router.post("/schedule/save")
@@ -63,6 +68,14 @@ async def save(request: Request) -> Response:
                 return toast(Response(status_code=200), f"時間格式不正確：{value}（24 小時制 HH:MM）", "err")
             setattr(market, attr, value)
     market.auto_enabled = form.get("auto_enabled") is not None
+    if form.get("slots_present") is not None:
+        chosen = [s.value for s in SLOT_KINDS if form.get(f"slot_{s.value}") is not None]
+        if not chosen:
+            return toast(Response(status_code=200), "至少要保留一條內容線", "err")
+        market.active_slots = chosen
+    review = str(form.get("review_mode", "")).strip()
+    if review in REVIEW_MODES:
+        market.review_mode = review  # type: ignore[assignment]
     binding = repo.get_tiktok_binding(account_id)
     can_publish = bool(binding and binding["publish_capability"] == "public")
     market.auto_publish = form.get("auto_publish") is not None and can_publish

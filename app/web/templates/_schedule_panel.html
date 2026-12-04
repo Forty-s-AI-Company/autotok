@@ -11,6 +11,13 @@
     <label class="row-flex small muted" for="pt-{{ r.acc.account_id }}">準備隔日</label><input type="text" class="time-in" id="pt-{{ r.acc.account_id }}" name="prepare_time" value="{{ r.market.auto_prepare_time }}" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" inputmode="numeric">
     <button class="btn sm" type="submit" data-busy="儲存中…"><span class="bl">儲存</span></button>
   </div>
+  <div class="row-flex small" style="margin-top:6px">
+    <input type="hidden" name="slots_present" value="1">
+    <span class="muted">每天自動製作</span>
+    {% for value, hhmm, name, on in r.slots %}<label class="row-flex"><input type="checkbox" name="slot_{{ value }}"{% if on %} checked{% endif %}> {{ hhmm }} {{ name }}</label>{% endfor %}
+    <label class="row-flex muted" for="rv-{{ r.acc.account_id }}">審稿</label>
+    <select id="rv-{{ r.acc.account_id }}" name="review_mode">{% for k, label in review_modes.items() %}<option value="{{ k }}"{% if r.market.review_mode == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  </div>
   {% if r.market.auto_enabled %}
   <div class="small" style="margin-top:6px">{% if r.next %}下一步：{{ r.next }}{% else %}沒有待辦{% endif %}{% if r.mode == 'export' %} · 發布時匯出發布包{% endif %}</div>
   {% endif %}

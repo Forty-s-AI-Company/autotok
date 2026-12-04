@@ -16,11 +16,12 @@ from app.editorial import (
     editorial_status,
 )
 from app.engines import codex_status
+from app.errors import AutotokSystemError
 from app.markets import SLOT_KINDS
 from app.media import verify_carousel_directory
 from app.models import CarouselPostPackage, ContentSlot, PostStatus
 from app.notion_sync import NotionSyncService
-from app.pipeline import make_post_id, produce_post
+from app.pipeline import COVER_EDITABLE, apply_cover_option, make_post_id, produce_post
 from app.production import (
     verify_visual_diversity_and_text_integrity,
 )
@@ -129,6 +130,9 @@ def studio(request: Request, topic: str = "", date: str = "", slot: str = "", po
             "qa": rows,
             "qa_failed": [r for r in rows if not r["ok"]],
             "risk_flags": draft.risk_flags if draft else [],
+            "cover_now": draft.slides[0] if draft else None,
+            "cover_options": list(enumerate(draft.cover_options)) if draft else [],
+            "cover_editable": selected.status in COVER_EDITABLE and (selected.media_dir.parent / "bg" / "slide_01.jpg").is_file(),
             "slides_data": slide_payload(selected, root / "artifacts"),
         }
     return render(
@@ -177,6 +181,21 @@ def _produce_job(
         return f"{pkg.post_id}：{pkg.slide_count} 張，已通過品質檢查"
 
     return run
+
+
+@router.post("/studio/cover")
+def change_cover(request: Request, post_id: str = Form(...), index: int = Form(...)) -> Response:
+    """換封面標題：只重新排字，不重畫照片。"""
+    repo = request.app.state.repo
+    active = repo.get_active_account()
+    post = next((p for p in repo.list_posts(account_id=active.account_id) if p.post_id == post_id), None)
+    if post is None:
+        return toast(Response(status_code=200), "找不到這篇貼文", "err")
+    try:
+        msg = apply_cover_option(repo, post, index)
+    except AutotokSystemError as exc:
+        return toast(Response(status_code=200), str(exc), "err")
+    return toast(Response(status_code=200), msg, refresh=True)
 
 
 @router.post("/studio/produce")

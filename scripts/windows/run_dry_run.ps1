@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     TikTok 越南市場 AI 成長與自動化發布系統 — Windows 安全 Dry-Run 執行腳本 (Phase 1)
 .DESCRIPTION

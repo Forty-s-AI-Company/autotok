@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import threading
 from pathlib import Path
@@ -186,7 +187,8 @@ def test_credentials_corrupt_file_is_backed_up_not_wiped(tmp_path: Path) -> None
     backups = list(path.parent.glob("secrets.json.corrupt-*"))
     assert backups and "keep-me" in backups[0].read_text()
     assert credentials.get_secret("notion:b") == "new"
-    assert path.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows 沒有 Unix 權限位元（os.open 的 0o600 只影響唯讀旗標）；正常情況改用 Windows 認證管理員
+        assert path.stat().st_mode & 0o777 == 0o600
 
 
 # ---------- 文案驗證與 TikTok ----------

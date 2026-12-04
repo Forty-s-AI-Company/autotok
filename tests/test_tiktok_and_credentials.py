@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -25,7 +26,8 @@ def isolated_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_credentials_roundtrip_and_permissions(tmp_path: Path) -> None:
     credentials.set_secret("notion:a", "tok-1")
     assert credentials.get_secret("notion:a") == "tok-1"
-    assert (tmp_path / "secrets.json").stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows 沒有 Unix 權限位元（os.open 的 0o600 只影響唯讀旗標）；正常情況改用 Windows 認證管理員
+        assert (tmp_path / "secrets.json").stat().st_mode & 0o777 == 0o600
     credentials.delete_secret("notion:a")
     assert credentials.get_secret("notion:a") == ""
 

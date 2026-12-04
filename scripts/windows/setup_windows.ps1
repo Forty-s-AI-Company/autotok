@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     AutoTok — Windows 10/11 環境安裝腳本（Web 操作台與排程器）
 .DESCRIPTION

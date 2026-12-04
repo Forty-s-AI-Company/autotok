@@ -260,15 +260,58 @@ def test_publish_off_for_self_only_without_auto_publish(env) -> None:  # noqa: A
     assert not any(a.kind == "publish" for a in plan(repo, env[0], NOON_UTC))
 
 
-def test_missed_publish_is_logged_and_notified_once(env) -> None:  # noqa: ANN001
-    _, repo, sent, calls, _ = env
+def test_missed_publish_is_postponed_to_next_free_slot(env) -> None:  # noqa: ANN001
+    """超過發文時間 2 小時還沒送出：不再標為錯過，而是順延到同一條內容線的下一個空檔，該時段也不再做新貼文。"""
+    cfg, repo, _, calls, _ = env
     _publish_env(env, "export_only")
     late = datetime(2026, 10, 20, 6, 0, tzinfo=UTC)  # 台北 14:00，超過 11:30 + 2 小時
+    run(env, late)
+    run(env, late + timedelta(minutes=10))
+    assert calls.publish == []
+    post = next(p for p in repo.list_posts() if p.post_id == "post-2026-10-20-1130")
+    assert post.scheduled_at_taipei.startswith("2026-10-21T11:30") and post.status == PostStatus.READY
+    rows = repo.job_rows(account_id="carry-vietnam-tw", job="auto_publish", label="post-2026-10-20-1130")
+    assert [r["status"] for r in rows] == ["rescheduled"]
+    produce = {a.target: a.state for a in plan(repo, cfg, late) if a.kind == "produce"}
+    assert produce["post-2026-10-21-1130"] == "done"  # 時段被順延的貼文佔用
+    assert ("carry-vietnam-tw", "2026-10-21", SLOT.value) not in calls.produce
+    run(env, datetime(2026, 10, 21, 3, 40, tzinfo=UTC))  # 隔天台北 11:40
+    assert calls.publish == ["post-2026-10-20-1130"]
+
+
+def test_missed_publish_without_free_slot_is_logged_and_notified_once(env, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+    _, repo, sent, calls, _ = env
+    monkeypatch.setattr(sched, "POSTPONE_HORIZON_DAYS", 0)
+    _publish_env(env, "export_only")
+    late = datetime(2026, 10, 20, 6, 0, tzinfo=UTC)
     run(env, late)
     run(env, late + timedelta(minutes=10))
     assert calls.publish == [] and len(sent) == 1 and "錯過" in sent[0][0]
     rows = repo.job_rows(account_id="carry-vietnam-tw", job="auto_publish", label="post-2026-10-20-1130")
     assert [r["status"] for r in rows] == ["missed"]
+
+
+def test_reschedule_overdue_fills_free_slots_oldest_first(env) -> None:  # noqa: ANN001
+    cfg, repo, _, _, root = env
+    old_a = make_post(repo, root, "carry-vietnam-tw", "2026-10-15", SLOT)
+    old_b = make_post(repo, root, "carry-vietnam-tw", "2026-10-16", SLOT)
+    make_post(repo, root, "carry-vietnam-tw", "2026-10-21", SLOT)  # 10/21 11:30 已有貼文
+    make_post(repo, root, "carry-vietnam-tw", "2026-10-17", SLOT, status=PostStatus.PUBLISHED)  # 已發布的不動
+    results = sched.reschedule_overdue(repo, "carry-vietnam-tw", NOW)  # 台北 10/20 20:30
+    when = {p.post_id: p.scheduled_at_taipei[:16] for p in repo.list_posts()}
+    assert when[old_a.post_id] == "2026-10-22T11:30" and when[old_b.post_id] == "2026-10-23T11:30"
+    assert when["post-2026-10-17-1130"] == "2026-10-17T11:30"
+    assert len(results) == 2 and all("→" in r for r in results)
+    assert sched.reschedule_overdue(repo, "carry-vietnam-tw", NOW) == []  # 再跑一次沒有東西要動
+
+
+def test_inactive_slots_are_not_produced(env) -> None:  # noqa: ANN001
+    cfg, repo, _, _, _ = env
+    m = repo.get_market_profile("carry-vietnam-tw")
+    m.active_slots = [ContentSlot.MORNING_0700.value]
+    repo.save_market_profile("carry-vietnam-tw", m)
+    produce = [a for a in plan(repo, cfg, NOW) if a.kind == "produce"]
+    assert produce and all(a.slot == ContentSlot.MORNING_0700 for a in produce)
 
 
 def test_mock_posts_are_never_published_or_synced(env) -> None:  # noqa: ANN001

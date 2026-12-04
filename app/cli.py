@@ -250,7 +250,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 9b. scheduler（由系統排程每 10 分鐘呼叫 tick）
     sched_parser = sub.add_parser("scheduler", help="自動排程：依各帳號當地時間執行到期的研究、製作、同步與發布")
-    sched_parser.add_argument("action", choices=["tick"], help="tick：執行一次到期的工作（冪等）")
+    sched_parser.add_argument(
+        "action", choices=["tick", "reschedule-overdue"],
+        help="tick：執行一次到期的工作（冪等）；reschedule-overdue：把過期未發的可發布貼文排進之後的空檔",
+    )  # fmt: skip
     sched_parser.add_argument("--dry-run", action="store_true", help="只列出規劃，不執行也不寫入")
     sched_parser.add_argument("--account", default=None, help="只處理指定帳號 ID")
 
@@ -279,7 +282,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _utf8_output() -> None:
+    """Windows 主控台與排程記錄預設是 cp950，印越南文或 emoji 會直接當掉；改成 UTF-8，無法顯示的字元用替代字。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+        except (AttributeError, ValueError):
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_output()
     parser = build_parser()
     args = parser.parse_args(argv)
     settings = AppSettings()
@@ -560,9 +573,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "scheduler":
             from datetime import UTC, datetime
 
-            from app.scheduler import format_plan, tick
+            from app.scheduler import format_plan, reschedule_overdue, tick
 
             now = datetime.now(UTC)
+            if args.action == "reschedule-overdue":
+                repo = PostStateRepository(settings.sqlite_db_path)
+                ids = [args.account] if args.account else [a.account_id for a in repo.list_accounts()]
+                lines = [line for aid in ids for line in reschedule_overdue(repo, aid, now)]
+                print("\n".join(lines) or "沒有過期的貼文需要重新排程")
+                return 0
             res = tick(
                 PostStateRepository(settings.sqlite_db_path), settings, Path.cwd(),
                 now_utc=now, dry_run=args.dry_run, account_id=args.account,

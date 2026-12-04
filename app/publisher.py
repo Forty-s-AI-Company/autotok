@@ -12,9 +12,10 @@ import shutil
 import subprocess
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import httpx
 
@@ -155,35 +156,25 @@ class GitPushImageHost(SyncDirImageHost):
             raise AutotokSystemError(
                 f"圖片託管需要在 {self.branch} 分支上推送（目前在 {current}），否則網站不會部署到正式網域", code="IMAGE_HOST_GIT"
             )
+        self._ensure_nothing_else_to_push()
         urls = super().upload(post_id, files)
         self._publish_paths(self._rel(post_id), f"chore(media): 發布暫存圖片 {post_id}")
         self._wait_until_live(urls, [f.stat().st_size for f in files])
         return urls
 
+    def _ensure_nothing_else_to_push(self) -> None:
+        """push 會把本機所有還沒推上去的 commit 一起帶上線；有這種 commit 就停下來，不要讓未完成的程式意外部署。"""
+        self._ok("fetch", "origin", self.branch, hint="（無法連到遠端 repo）")
+        ahead = self._ok("rev-list", "--count", f"origin/{self.branch}..HEAD") or "0"
+        if ahead.strip() != "0":
+            raise AutotokSystemError(
+                f"本機 {self.branch} 分支有 {ahead.strip()} 個 commit 還沒推上遠端。推送圖片會把它們一起部署上線，"
+                "所以先不推送；請先確認那些 commit 可以上線並自己 git push，再重試發布。",
+                code="IMAGE_HOST_UNPUSHED",
+            )
+
     def _wait_until_live(self, urls: list[str], sizes: list[int]) -> None:
-        deadline = self._clock() + self.wait_sec
-        pending = list(zip(urls, sizes, strict=True))
-        with httpx.Client(transport=self._transport, timeout=20, follow_redirects=True) as client:
-            while True:
-                still = []
-                for url, size in pending:
-                    try:
-                        r = client.get(url)
-                        live = r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and len(r.content) == size
-                    except httpx.HTTPError:
-                        live = False
-                    if not live:
-                        still.append((url, size))
-                pending = still
-                if not pending:
-                    return
-                if self._clock() >= deadline:
-                    names = ", ".join(u.rsplit("/", 1)[-1] for u, _ in pending)
-                    raise AutotokSystemError(
-                        f"圖片推送後 {int(self.wait_sec)} 秒內仍打不開（{names}）。請檢查網站部署狀態；沒有通知 TikTok。",
-                        code="IMAGE_HOST_TIMEOUT",
-                    )
-                self._sleep(self.poll_sec)
+        wait_until_live(urls, sizes, wait_sec=self.wait_sec, poll_sec=self.poll_sec, transport=self._transport, sleep=self._sleep, clock=self._clock)
 
     def cleanup(self, post_id: str) -> None:
         """刪除圖片並再推一次。盡力而為：失敗只留下圖片，不能影響已經完成的發布結果，所以絕不丟例外。"""
@@ -194,8 +185,123 @@ class GitPushImageHost(SyncDirImageHost):
             return
 
 
+def wait_until_live(
+    urls: list[str],
+    sizes: list[int],
+    *,
+    wait_sec: float = 300,
+    poll_sec: float = 10,
+    transport: httpx.BaseTransport | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    """輪詢到每個網址都回 200、內容類型是 image/*、大小與本機檔案一致才回傳；逾時丟例外（不會通知 TikTok）。"""
+    deadline = clock() + wait_sec
+    pending = list(zip(urls, sizes, strict=True))
+    with httpx.Client(transport=transport, timeout=20, follow_redirects=True) as client:
+        while True:
+            still = []
+            for url, size in pending:
+                try:
+                    r = client.get(url)
+                    live = r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and len(r.content) == size
+                except httpx.HTTPError:
+                    live = False
+                if not live:
+                    still.append((url, size))
+            pending = still
+            if not pending:
+                return
+            if clock() >= deadline:
+                names = ", ".join(u.rsplit("/", 1)[-1] for u, _ in pending)
+                raise AutotokSystemError(
+                    f"圖片上傳後 {int(wait_sec)} 秒內仍打不開（{names}）。請檢查網站部署或圖片代理；沒有通知 TikTok。",
+                    code="IMAGE_HOST_TIMEOUT",
+                )
+            sleep(poll_sec)
+
+
+class BlobApi(Protocol):
+    """Vercel Blob SDK（vercel.blob.sync）用到的部分，測試可換成假的。"""
+
+    def put_blob(self, pathname: str, body: bytes, *, access: str, content_type: str | None = None, allow_overwrite: bool = False) -> object: ...
+
+    def delete_blob(self, url_or_pathname: str | list[str]) -> None: ...
+
+    def query_blobs(self, *, prefix: str | None = None) -> Iterable[object]: ...
+
+
+class VercelBlobImageHost(ImageHost):
+    """圖片放進 Vercel Blob，不進 git repo：不會永久留在公開的 commit 歷史裡，也不用每篇部署兩次。
+
+    TikTok 只接受已驗證網域的網址，所以回傳的是 `url_prefix/<post_id>/<檔名>`（例如
+    https://studio.carry-digital-nomad.in.net/blob），由網站的 /api 代理到 Blob 的公開網址（`BLOB_PUBLIC_BASE_URL`）。
+    """
+
+    PATH_PREFIX = "media"
+
+    def __init__(
+        self,
+        url_prefix: str,
+        *,
+        token: str = "",
+        api: BlobApi | None = None,
+        wait_sec: float = 120,
+        poll_sec: float = 5,
+        transport: httpx.BaseTransport | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.url_prefix = url_prefix.rstrip("/")
+        self._token = token
+        self._api = api
+        self.wait_sec, self.poll_sec = wait_sec, poll_sec
+        self._transport, self._sleep, self._clock = transport, sleep, clock
+
+    def _blob(self) -> BlobApi:
+        if self._api is None:
+            if self._token:
+                os.environ.setdefault("BLOB_READ_WRITE_TOKEN", self._token)  # SDK 只從環境變數讀 token
+            try:
+                from vercel.blob import sync as blob_sync  # type: ignore[import-not-found]
+            except ImportError as exc:
+                raise AutotokSystemError("沒有安裝 Vercel Blob SDK，請執行 `uv sync --extra blob`", code="IMAGE_HOST_BLOB") from exc
+            self._api = blob_sync  # type: ignore[assignment]
+        return self._api  # type: ignore[return-value]
+
+    def upload(self, post_id: str, files: list[Path]) -> list[str]:
+        api = self._blob()
+        urls = []
+        for f in files:
+            try:
+                api.put_blob(
+                    f"{self.PATH_PREFIX}/{post_id}/{f.name}", f.read_bytes(),
+                    access="public", content_type="image/jpeg", allow_overwrite=True,
+                )  # fmt: skip
+            except Exception as exc:  # noqa: BLE001 SDK 的例外種類很多，一律轉成看得懂的訊息
+                raise AutotokSystemError(f"上傳圖片到 Vercel Blob 失敗（{f.name}）：{exc}", code="IMAGE_HOST_BLOB") from exc
+            urls.append(f"{self.url_prefix}/{post_id}/{f.name}")
+        wait_until_live(
+            urls, [f.stat().st_size for f in files], wait_sec=self.wait_sec, poll_sec=self.poll_sec,
+            transport=self._transport, sleep=self._sleep, clock=self._clock,
+        )  # fmt: skip
+        return urls
+
+    def cleanup(self, post_id: str) -> None:
+        """盡力而為：失敗只留下圖片，不影響已完成的發布。"""
+        try:
+            api = self._blob()
+            found = [str(getattr(b, "url", "")) for b in api.query_blobs(prefix=f"{self.PATH_PREFIX}/{post_id}/")]
+            if found := [u for u in found if u]:
+                api.delete_blob(found)
+        except Exception:  # noqa: BLE001
+            return
+
+
 def image_host_from_settings(settings: AppSettings) -> ImageHost | None:
     prefix = settings.tiktok_verified_image_url_prefix.strip()
+    if prefix.startswith("https://") and settings.image_host_blob:
+        return VercelBlobImageHost(prefix, token=settings.blob_read_write_token)
     folder = settings.image_host_sync_dir.strip()
     if not prefix or not folder or not prefix.startswith("https://"):
         return None

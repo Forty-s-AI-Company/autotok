@@ -40,6 +40,21 @@
 {% endif %}
 </div>
 
+<details class="panel" id="ideas" data-key="ideas"{% if ideas %} open{% endif %}>
+  <summary><h2>題目點子</h2><span class="badge-n">{{ ideas|length }}</span><span class="sp"></span>{{ icon('i-chev', 'chev') }}</summary>
+  <div class="pb stack">
+    <div class="small muted">讀者留言裡的好問題、自己想到的題目，一行一個。自動製作會先用這裡的題目，再用研究案例。</div>
+    <form class="stack" hx-post="/research/ideas" hx-swap="none">
+      <textarea name="text" rows="3" aria-label="題目點子" placeholder="在台灣怎麼申請健保卡？&#10;越南人在台灣最常被問的 5 個問題"></textarea>
+      <div class="row-flex">
+        <select name="slot" aria-label="內容線">{% for value, hhmm, name in slot_kinds %}<option value="{{ value }}">{{ hhmm }} {{ name }}</option>{% endfor %}</select>
+        <button class="btn primary" type="submit" data-busy="加入中…"><span class="bl">加入</span></button>
+      </div>
+    </form>
+    {% if ideas %}<ul class="small" style="margin:0;padding-left:18px">{% for t in ideas %}<li>{{ t.title_zh_tw }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+</details>
+
 <details class="panel" id="import" data-key="import">
   <summary><h2>匯入案例</h2><span class="sp"></span>{{ icon('i-chev', 'chev') }}</summary>
   <div class="pb">

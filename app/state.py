@@ -775,6 +775,15 @@ class PostStateRepository:
             created_at=str(r["created_at"]),
         )
 
+    def list_topic_ids(self, *, account_id: str, status: str, prefix: str = "") -> list[str]:
+        """依建立時間（舊到新）列出某帳號某狀態的主題 ID；prefix 用來篩手動題目點子（idea-）。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT topic_id FROM topic_opportunities WHERE account_id = ? AND status = ? AND topic_id LIKE ? ORDER BY created_at",
+                (account_id, status, f"{prefix}%"),
+            ).fetchall()
+        return [str(r["topic_id"]) for r in rows]
+
     def get_recent_topics_and_urls(
         self, *, days: int = 90, account_id: str | None = None
     ) -> tuple[list[tuple[str, str]], set[str]]:

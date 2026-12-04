@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     執行一次排程 tick，輸出寫入 logs\scheduler.log（超過 1 MB 輪替，保留 3 份）。
     由 register_scheduler.ps1 註冊的工作呼叫；也可手動執行。不會輸出任何 Token。
@@ -7,6 +7,9 @@ $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $env:Path = "$HOME\.local\bin;$HOME\.cargo\bin;$env:Path"
+# Python 輸出 UTF-8，PowerShell 也用 UTF-8 解讀，記錄裡的中文、越南文才不會變亂碼
+$env:PYTHONIOENCODING = "utf-8"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $logDir = Join-Path $root "logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null

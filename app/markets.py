@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.models import ContentSlot
@@ -43,6 +45,14 @@ class MarketProfile(BaseModel):
         description="內容線 → 當地發文時間 HH:MM",
     )
     track_names: dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_TRACK_NAMES))
+    active_slots: list[str] = Field(
+        default_factory=lambda: [s.value for s in SLOT_KINDS],
+        description="要自動製作的內容線（每天篇數 = 數量）；關掉的內容線不再自動製作新貼文",
+    )
+    review_mode: Literal["off", "risky", "all"] = Field(
+        default="risky",
+        description="自動製作完成後是否先停在「待審稿」：off 不審、risky 有風險提醒才審、all 每篇都審",
+    )
     hashtag_count: int = Field(default=5, ge=0, le=10)
     script: str = Field(default="latin", description="文字系統：latin / thai / cjk，用來挑字型")
     content_brief: str = Field(
@@ -60,6 +70,9 @@ class MarketProfile(BaseModel):
 
     def track_name(self, slot: ContentSlot) -> str:
         return self.track_names.get(slot.value, DEFAULT_TRACK_NAMES[slot.value])
+
+    def is_active(self, slot: ContentSlot) -> bool:
+        return slot.value in self.active_slots
 
     def time_for(self, slot: ContentSlot) -> str:
         return self.slot_times.get(slot.value, slot.value.split("_")[0])

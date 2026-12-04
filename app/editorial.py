@@ -72,6 +72,13 @@ class DraftSlide(BaseModel):
     scene_prompt: str = Field(default="", description="英文場景描述，給生圖引擎")
 
 
+class CoverOption(BaseModel):
+    """另一種封面標題（換一種鉤子），可以在製作頁一鍵換上。"""
+
+    title: str = Field(min_length=1, max_length=90, description="發布語言封面標題")
+    zh_tw: str = Field(min_length=1, description="繁體中文對照")
+
+
 class EditorialDraft(BaseModel):
     title: str = Field(min_length=1, max_length=90, description="發布語言標題（TikTok 上限 90 字元）")
     zh_tw_title: str = Field(min_length=1)
@@ -82,6 +89,12 @@ class EditorialDraft(BaseModel):
     cta: str = ""
     slides: list[DraftSlide]
     risk_flags: list[str] = Field(default_factory=list)
+    cover_options: list[CoverOption] = Field(default_factory=list, description="封面標題的其他候選")
+
+    @field_validator("cover_options")
+    @classmethod
+    def _few_covers(cls, v: list[CoverOption]) -> list[CoverOption]:
+        return v[:3]
 
     @field_validator("hashtags")
     @classmethod
@@ -175,6 +188,9 @@ def build_prompt(req: EditorialRequest, feedback: str = "") -> str:
   "core_angle": "繁體中文，一句話說明切角",
   "cta": "{lang_en} 的行動呼籲（尾頁用）",
   "risk_flags": ["你自己發現的風險，沒有就給空陣列"],
+  "cover_options": [
+    {{"title": "{lang_en} 另一種封面標題，40 字元內", "zh_tw": "繁體中文對照（只要短標題）"}}
+  ],
   "slides": [
     {{
       "title": "{lang_en} 頁面標題，40 字元內",
@@ -184,6 +200,7 @@ def build_prompt(req: EditorialRequest, feedback: str = "") -> str:
     }}
   ]
 }}
+cover_options 給 2 個，和第 1 頁（封面）的標題用不同的鉤子，例如提問、數字清單、直接講好處，讓人想往下滑。
 張數：{count_rule}。每頁文字要短，能清楚放進 1080×1350 圖片；每頁內容不得重複；場景描述彼此要有明顯差異。"""
     if m.scene_style:
         prompt += f"\n圖片風格參考（用在 scene_prompt）：{m.scene_style}"

@@ -3,12 +3,16 @@
 處理 TikTok OAuth 授權回呼、Token 交換，以及把照片輪播傳到 TikTok 收件匣草稿的測試（MEDIA_UPLOAD，不直接發布）。
 """
 
+import hmac
 import json
 import os
+import re
+import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
 from html import escape as esc
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler
 
 # Client Key 會出現在每個授權網址裡，不是機密；Client Secret 只從 Vercel 環境變數讀取，不寫進程式碼。
@@ -19,6 +23,12 @@ BASE_DOMAIN = "https://studio.carry-digital-nomad.in.net"
 # 本機操作台（run.py）的授權回呼。TikTok 後台不收 localhost / 127.0.0.1，
 # 所以登記公開的 /api/tiktok/callback，再由這裡把 code、state 轉回本機；目標固定，不接受外部指定。
 LOCAL_TIKTOK_CALLBACK = "http://127.0.0.1:31026/tiktok/oauth/callback"
+
+# 圖片改用 Vercel Blob 託管時，/blob/<post_id>/slide_NN.jpg 由這裡代理到 Blob 的公開網址（TikTok 只接受已驗證網域）
+BLOB_PUBLIC_BASE_URL = os.environ.get("BLOB_PUBLIC_BASE_URL", "").rstrip("/")
+BLOB_PATH_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}/slide_\d{2}\.jpg$")
+STATE_COOKIE = "cs_oauth_state"
+TOKEN_COOKIE = "cs_tt"
 
 SLIDES = [
     f"{BASE_DOMAIN}/slides/slide_01.jpg",
@@ -39,6 +49,39 @@ class handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(html_content.encode("utf-8"))
 
+    def _cookie(self, name: str) -> str:
+        jar = SimpleCookie()
+        try:
+            jar.load(self.headers.get("Cookie", ""))
+        except Exception:  # noqa: BLE001 壞掉的 Cookie 當作沒有
+            return ""
+        return jar[name].value if name in jar else ""
+
+    def _proxy_blob(self, rel: str) -> None:
+        """只代理 <post_id>/slide_NN.jpg，不能當成任意網址的公開中轉站。"""
+        if not BLOB_PUBLIC_BASE_URL or not BLOB_PATH_RE.match(rel):
+            self._send_json(404, {"error": "Not Found"})
+            return
+        try:
+            with urllib.request.urlopen(f"{BLOB_PUBLIC_BASE_URL}/media/{rel}", timeout=15) as resp:
+                body = resp.read()
+                ctype = resp.headers.get("Content-Type", "image/jpeg")
+        except urllib.error.HTTPError as e:
+            self._send_json(404 if e.code == 404 else 502, {"error": "blob unavailable"})
+            return
+        except Exception:  # noqa: BLE001
+            self._send_json(502, {"error": "blob unavailable"})
+            return
+        if not ctype.startswith("image/"):
+            self._send_json(502, {"error": "not an image"})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "public, max-age=300")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _send_json(self, status_code: int, data: dict) -> None:
         self.send_response(status_code)
         self.send_header("Content-type", "application/json; charset=utf-8")
@@ -54,6 +97,11 @@ class handler(BaseHTTPRequestHandler):
         custom_path = query_params.get("__path", [""])[0]
         req_path = f"{path}/{custom_path}"
 
+        # 圖片代理（Vercel Blob）
+        if custom_path.startswith("blob/"):
+            self._proxy_blob(custom_path[len("blob/") :])
+            return
+
         # 0. 本機操作台的授權回呼轉址（不經過伺服器換 token）
         if "tiktok/callback" in req_path:
             forward = urllib.parse.urlencode(
@@ -67,6 +115,7 @@ class handler(BaseHTTPRequestHandler):
 
         # 1. 登入轉址
         if "auth/login" in req_path:
+            state = secrets.token_urlsafe(24)  # 每次隨機，回呼時比對 Cookie，防止被誘導完成別人的授權（CSRF）
             auth_url = (
                 "https://www.tiktok.com/v2/auth/authorize/?"
                 + urllib.parse.urlencode({
@@ -74,11 +123,13 @@ class handler(BaseHTTPRequestHandler):
                     "scope": "user.info.basic,video.upload",  # 與 TikTok 後台 Production 申請的權限一致：不要求直接發布
                     "response_type": "code",
                     "redirect_uri": REDIRECT_URI,
-                    "state": "autotok_auth_state",
+                    "state": state,
                 })
             )
             self.send_response(302)
             self.send_header("Location", auth_url)
+            self.send_header("Set-Cookie", f"{STATE_COOKIE}={state}; Path=/api; Max-Age=600; HttpOnly; Secure; SameSite=Lax")
+            self.send_header("Cache-Control", "no-store")
             self.end_headers()
             return
 
@@ -103,6 +154,12 @@ class handler(BaseHTTPRequestHandler):
 
             if not code:
                 self._send_html(400, "<h2>未收到授權碼 (Code)</h2>")
+                return
+
+            expected = self._cookie(STATE_COOKIE)
+            got = query_params.get("state", [""])[0]
+            if not expected or not hmac.compare_digest(expected, got):
+                self._send_html(400, "<h2>授權狀態不符</h2><p>這個授權不是從本網站發起的，或已經逾時。請<a href=\"/api/auth/login\">重新授權</a>。</p>")
                 return
 
             if not CLIENT_SECRET:
@@ -145,7 +202,7 @@ class handler(BaseHTTPRequestHandler):
                 return
             open_id = token_json.get("open_id", "")
             expires_in = token_json.get("expires_in", 0)
-            # 畫面上只顯示前幾碼，避免錄影或截圖時外洩；發布測試按鈕要用的完整 token 只放在隱藏欄位，不顯示
+            # 畫面上只顯示前幾碼，避免錄影或截圖時外洩；完整 token 只放在 HttpOnly Cookie，不出現在網頁裡
             masked_token = f"{access_token[:6]}…（已隱藏，共 {len(access_token)} 個字元）"
 
             # 授權成功頁面，附帶發布按鈕
@@ -187,21 +244,25 @@ class handler(BaseHTTPRequestHandler):
         </div>
         <br>
         <form action="/api/publish" method="POST">
-            <input type="hidden" name="token" value="{esc(access_token, quote=True)}">
             <button type="submit">傳到 TikTok 收件匣草稿（由你在 App 內決定是否發布）</button>
         </form>
     </div>
 </body>
 </html>"""
-            self._send_html(200, html)
+            self.send_response(200)
+            self.send_header("Content-type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Set-Cookie", f"{STATE_COOKIE}=; Path=/api; Max-Age=0; HttpOnly; Secure; SameSite=Lax")
+            # SameSite=Strict：別的網站送來的 POST 不會帶這個 Cookie，所以不能拿它從外部觸發發布
+            self.send_header("Set-Cookie", f"{TOKEN_COOKIE}={access_token}; Path=/api; Max-Age=900; HttpOnly; Secure; SameSite=Strict")
+            self.end_headers()
+            self.wfile.write(html.encode("utf-8"))
             return
 
         # 3. 預設健康檢查
         self._send_json(200, {
             "status": "ok",
             "app": "Carry Studio",
-            "received_path": self.path,
-            "x_matched_path": self.headers.get("x-matched-path", ""),
             "auth_login_url": f"{BASE_DOMAIN}/api/auth/login",
             "callback_url": REDIRECT_URI,
         })
@@ -215,12 +276,15 @@ class handler(BaseHTTPRequestHandler):
 
         if "publish" in req_path:
             content_length = int(self.headers.get("Content-Length", 0))
-            post_body = self.rfile.read(content_length).decode("utf-8")
-            form_data = urllib.parse.parse_qs(post_body)
-            token = form_data.get("token", [None])[0]
+            self.rfile.read(content_length)  # 表單沒有內容，token 只從 Cookie 讀
+            origin = self.headers.get("Origin", "")
+            if origin and origin != BASE_DOMAIN:
+                self._send_html(403, "<h2>不接受來自其他網站的請求</h2>")
+                return
+            token = self._cookie(TOKEN_COOKIE)
 
             if not token:
-                self._send_html(400, "<h2>缺少 Access Token</h2>")
+                self._send_html(400, "<h2>授權已過期或尚未授權</h2><p>請<a href=\"/api/auth/login\">重新授權</a>。</p>")
                 return
 
             # 呼叫 TikTok Content Posting API，把相片輪播傳到使用者的 TikTok 收件匣草稿（MEDIA_UPLOAD）。

@@ -19,6 +19,10 @@ App 未通過審核時，直接發布（`DIRECT_POST`）只能送私人，且帳
 
 因此排程在收件匣模式下，前一篇草稿還沒標記為已發布就不送下一篇（`scheduler._pending_inbox_draft`），並通知一次。不要手動重送已在收件匣的貼文。
 
+被擋住或錯過發文時間 2 小時的貼文，會自動順延到同一條內容線的下一個空檔（`scheduler.next_free_slot`），那個時段就不再製作新貼文。已經過期的舊貼文可在內容庫按「重新排程過期貼文」，或執行 `uv run python -m app scheduler reschedule-overdue`。
+
+TikTok 另外限制收件匣每 24 小時最多 5 篇待處理草稿（`spam_risk_too_many_pending_share`）、收件匣草稿不能自動加音樂（`auto_add_music` 只限直接發布）。
+
 ## 流程（直接發布模式）
 
 1. 使用者授權（Login Kit），scope：`video.publish`（直接發布）、`video.upload`（送到收件匣）。收件匣模式只要求 `user.info.basic,video.upload`。
@@ -61,6 +65,7 @@ App 未通過審核時，直接發布（`DIRECT_POST`）只能送私人，且帳
 | 同步資料夾（已實作）：發布時複製到 `IMAGE_HOST_SYNC_DIR`，使用者負責把它發佈到驗證網域 | 不需金鑰、可測試、不綁特定服務 | 要自己讓該資料夾對外可讀，例如靜態站 repo 的工作目錄加上自動 push |
 | 同步資料夾＋自動 push（已實作、已實測）：`IMAGE_HOST_GIT_PUSH=true`，資料夾在靜態站 git repo 內時，發布前自動 commit、push，輪詢到圖片網址真的能開才通知 TikTok，發布完成後自動刪除並再推一次 | 全自動、不需額外帳號 | 每篇貼文在 repo 留下兩個 commit、觸發兩次部署；實測約 50 秒上線 |
 | 把圖片放進現有 Vercel 站台（`public/media/`）再部署 | 已有網域 | 每次發布都要 commit 與部署，repo 會累積圖片；部署延遲 |
+| Vercel Blob（已實作，`IMAGE_HOST_BLOB=true`）：上傳到 Blob，網址經網站 `/blob/<post_id>/slide_NN.jpg` 代理 | 不進 git、不會永久公開在 repo 歷史、不用每篇部署兩次 | 要在 Vercel 建 Blob store，並設定 `BLOB_READ_WRITE_TOKEN`（本機）與 `BLOB_PUBLIC_BASE_URL`（Vercel）；代理尚未用 TikTok 實測 |
 | 物件儲存（R2、S3）綁自訂子網域 | 乾淨、可設過期 | 要額外帳號與費用，要驗證子網域 |
 
 設定：`TIKTOK_VERIFIED_IMAGE_URL_PREFIX`（必須是 https）與 `IMAGE_HOST_SYNC_DIR`。兩者都有才算已設定。
@@ -68,6 +73,7 @@ App 未通過審核時，直接發布（`DIRECT_POST`）只能送私人，且帳
 自動 push 模式另加 `IMAGE_HOST_GIT_PUSH=true`、`IMAGE_HOST_GIT_BRANCH`（預設 `main`，必須是部署用分支，否則拒絕推送）。注意事項：
 
 - 只 commit 這篇貼文的資料夾（pathspec），不會帶到工作目錄的其他改動；push 被拒絕（遠端有新 commit）時會中止、不通知 TikTok，請先 `git pull`。
+- 推送前先 `git fetch`：本機有其他還沒推上去的 commit 就停下來（`IMAGE_HOST_UNPUSHED`），避免把未完成的程式一起部署。
 - 判斷「已上線」要三項都符合：HTTP 200、內容類型是 `image/*`、大小與本機檔案一致。靜態站找不到檔案時常回 200 的錯誤頁，不能只看狀態碼。
 - 等待上限 300 秒；逾時就中止，貼文標為失敗、可重試，不會通知 TikTok。
 - 發布後的清理只是盡力而為，失敗時圖片會留在 repo，但不影響已完成的發布結果。

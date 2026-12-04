@@ -17,6 +17,7 @@ AdapterName = Literal["mock", "official_api", "autotok_candidate", "manual_expor
 SENSITIVE_PATTERNS = [
     re.compile(r"(sessionid|access_token|client_secret|notion_token|secret_[a-z_]+)\s*[:=]\s*([^\s,;\"']+)", re.IGNORECASE),
     re.compile(r"(Bearer\s+)([A-Za-z0-9\-._~+/]+=*)", re.IGNORECASE),
+    re.compile(r"(vercel_blob_rw)_[A-Za-z0-9_]+"),
 ]
 
 
@@ -60,6 +61,9 @@ class AppSettings(BaseSettings):
     # 同步資料夾位在靜態站的 git repo 內時，發布前自動 commit、push 並等圖片網址上線（push 的分支需是部署用分支）
     image_host_git_push: bool = Field(default=False, alias="IMAGE_HOST_GIT_PUSH")
     image_host_git_branch: str = Field(default="main", alias="IMAGE_HOST_GIT_BRANCH")
+    # 設為 true 改用 Vercel Blob 託管（不進 git）：TIKTOK_VERIFIED_IMAGE_URL_PREFIX 要指向網站的 /blob 代理
+    image_host_blob: bool = Field(default=False, alias="IMAGE_HOST_BLOB")
+    blob_read_write_token: str = Field(default="", alias="BLOB_READ_WRITE_TOKEN")
     # 需與 TikTok Developer Portal 登記的 Redirect URI 完全一致（localhost 是否被接受尚未實測）
     tiktok_redirect_uri: str = Field(
         default="http://127.0.0.1:31026/tiktok/oauth/callback", alias="TIKTOK_REDIRECT_URI"
@@ -70,6 +74,9 @@ class AppSettings(BaseSettings):
     codex_bin: str = Field(default="", alias="CODEX_BIN")
     # 生圖時 Codex 的沙盒：workspace-write 只能寫輸出資料夾；danger-full-access 擁有完整檔案與網路權限
     codex_image_sandbox: str = Field(default="workspace-write", alias="CODEX_IMAGE_SANDBOX")
+    # overlay：AI 只生沒有文字的照片，文字由程式用固定版型疊上（文字一定正確、版型一致、生圖次數減半）
+    # model：沿用舊做法，由生圖模型直接把文字畫進圖片
+    text_render_mode: Literal["overlay", "model"] = Field(default="overlay", alias="TEXT_RENDER_MODE")
 
     # 研究 provider（皆為選配；沒有金鑰時對應來源在介面顯示停用）
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")

@@ -9,7 +9,9 @@ from fastapi import APIRouter, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 
 from app.fit import CaseFit, score_case
+from app.markets import SLOT_KINDS
 from app.models import ContentSlot, EvidenceLevel, ResearchCase, SourceType
+from app.pipeline import add_topic_ideas, pending_ideas
 from app.research_providers import ImportProvider, ImportTooLargeError, build_providers
 from app.research_service import format_rate, refit_account, run_research, topic_from_case
 from app.web.jobs import JobBusyError
@@ -138,6 +140,8 @@ def research_view(
         ev_options=EVIDENCE_FILTERS,
         keywords=market.seed_keywords,
         brief=market.content_brief,
+        ideas=pending_ideas(repo, active.account_id),
+        slot_kinds=[(s.value, market.time_for(s), market.track_name(s)) for s in SLOT_KINDS],
     )
 
 
@@ -229,6 +233,19 @@ def research_import(request: Request, text: str = Form(""), file: UploadFile | N
     except JobBusyError as exc:
         return _toast(str(exc), "err")
     return _toast(f"已開始匯入 {len(cases)} 筆，完成後頁面會自動更新")
+
+
+@router.post("/research/ideas")
+def research_ideas(request: Request, text: str = Form(""), slot: str = Form("")) -> Response:
+    """加入題目點子（一行一個），自動製作會優先使用。"""
+    repo = request.app.state.repo
+    active = repo.get_active_account()
+    lines = [x for x in text.splitlines() if x.strip()]
+    if not lines:
+        return _toast("請輸入至少一個題目", "err")
+    chosen = next((s for s in ContentSlot if s.value == slot), None)
+    added = add_topic_ideas(repo, active.account_id, lines[:50], chosen)
+    return _toast(f"已加入 {added} 個題目點子" + (f"（{len(lines) - added} 個重複略過）" if added < len(lines) else ""), refresh=True)
 
 
 @router.post("/research/refit")

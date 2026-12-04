@@ -20,9 +20,14 @@ from app.markets import SLOT_KINDS, MarketProfile
 from app.models import CarouselPostPackage, ContentSlot, PostStatus
 from app.notify import send_notification
 from app.pipeline import (
+    REUSE_AFTER_DAYS,
+    REUSE_NOTE,
     brief_from_topic,
     make_post_id,
+    mark_topic_reused,
     mark_topic_used,
+    pick_idea,
+    pick_reuse_topic,
     pick_topic,
     produce_post,
     sync_post_to_notion,
@@ -38,6 +43,10 @@ PUBLISH_GRACE = timedelta(hours=2)
 LOCK_STALE = timedelta(hours=2)
 WEB_BUSY_WINDOW = timedelta(minutes=30)
 DONE_STATUSES = {"ok", "skipped", "missed"}
+RESCHEDULED = "rescheduled"  # sync_log 標記：貼文已順延，之前的發布紀錄不再算數
+POSTPONE_HORIZON_DAYS = 30  # 順延最多往後找幾天的空檔
+POSTPONE_MARGIN = timedelta(minutes=30)  # 順延的新時段至少要在多久之後
+UNUSABLE_STATUSES = {PostStatus.FAILED, PostStatus.QUALITY_FAILED}  # 這些貼文不佔時段
 INBOX_WINDOW_DAYS = 7  # 收件匣草稿與已發布貼文，Notion 狀態最多追蹤幾天（使用者可能隔幾天才按發布）
 NOTION_STATUSES = (PostStatus.READY, PostStatus.READY_TO_REVIEW, PostStatus.SENT_TO_INBOX, PostStatus.PUBLISHED)
 
@@ -86,15 +95,39 @@ def _default_produce(
     repo: PostStateRepository, cfg: AppSettings, root: Path, account_id: str, date_str: str, slot: ContentSlot
 ) -> str:
     market = repo.get_market_profile(account_id)
-    topic, why = pick_topic(repo, account_id, market, slot)
+    reused = False
+    topic = pick_idea(repo, account_id, slot)  # 手動題目點子優先
+    why = ""
     if topic is None:
-        raise RuntimeError(f"挑不到題目：{why}")
+        topic, why = pick_topic(repo, account_id, market, slot)
+    if topic is None:
+        topic = pick_reuse_topic(repo, account_id)  # 新題目用完：舊題目換新切角重做
+        reused = topic is not None
+    if topic is None:
+        raise RuntimeError(f"挑不到題目：{why}；也沒有 {REUSE_AFTER_DAYS} 天前用過、可以換切角重做的舊題目。可以到研究頁加題目點子")
+    brief = brief_from_topic(repo, topic)
+    if reused:
+        brief.angle = f"{brief.angle}{REUSE_NOTE}"
     pkg = produce_post(
-        repo, cfg, root, account_id=account_id, date_str=date_str, slot=slot, engine="codex", count=None,
-        brief=brief_from_topic(repo, topic),
+        repo, cfg, root, account_id=account_id, date_str=date_str, slot=slot, engine="codex", count=None, brief=brief,
     )  # fmt: skip
-    mark_topic_used(repo, account_id, topic)
-    return f"{pkg.post_id}：{pkg.slide_count} 張，題目「{topic.title_zh_tw[:30]}」"
+    if reused:
+        mark_topic_reused(repo, account_id, topic)
+    else:
+        mark_topic_used(repo, account_id, topic)
+    summary = f"{pkg.post_id}：{pkg.slide_count} 張，題目「{topic.title_zh_tw[:30]}」" + ("（舊題目換新切角）" if reused else "")
+    if pkg.status == PostStatus.READY_TO_REVIEW:
+        account = repo.get_account(account_id)
+        handle = account.handle if account else account_id
+        try:
+            send_notification(
+                repo, cfg, title=f"{handle}　有一篇貼文等你審稿",
+                message=f"{summary}\n這篇有風險提醒（或帳號設定為每篇都要審）。請到內容庫看過後按「核准」，才會排入發布。",
+            )  # fmt: skip
+        except Exception:  # noqa: BLE001 通知不能讓製作失敗
+            pass
+        summary += "（待審稿）"
+    return summary
 
 
 def default_executors() -> Executors:
@@ -155,6 +188,99 @@ def _notion_done(repo: PostStateRepository, account_id: str, post: CarouselPostP
     return not updated or str(sync["finished_at"]) >= updated
 
 
+def _occupied(posts: dict[str, CarouselPostPackage]) -> dict[tuple[str, str], str]:
+    """(當地日期, 內容線) → 佔用該時段的 post_id。順延過來的貼文也算，製作就不會再為同一時段做新貼文。"""
+    taken: dict[tuple[str, str], str] = {}
+    for p in posts.values():
+        if p.status in UNUSABLE_STATUSES or p.is_mock:
+            continue
+        taken.setdefault((p.scheduled_at_taipei[:10], p.slot.value), p.post_id)
+    return taken
+
+
+def publish_rows(repo: PostStateRepository, account_id: str, post_id: str) -> list[dict[str, object]]:
+    """發布紀錄只看最後一次順延之後的部分（順延前的「已錯過」不能讓新時段也被當成錯過）。"""
+    rows = repo.job_rows(account_id=account_id, job="auto_publish", label=post_id)
+    last = max((i for i, r in enumerate(rows) if r["status"] == RESCHEDULED), default=-1)
+    return rows[last + 1 :]
+
+
+def next_free_slot(
+    post: CarouselPostPackage,
+    market: MarketProfile,
+    posts: dict[str, CarouselPostPackage],
+    now_utc: datetime,
+    *,
+    taken: dict[tuple[str, str], str] | None = None,
+) -> tuple[date, ContentSlot] | None:
+    """找這篇貼文下一個空的時段：優先同一條內容線；這條線已關閉就改用任何開著的內容線。"""
+    tz = ZoneInfo(market.timezone)
+    now = now_utc.astimezone(tz)
+    occupied = dict(taken) if taken is not None else _occupied(posts)
+    occupied = {k: v for k, v in occupied.items() if v != post.post_id}
+    kinds = [post.slot] if market.is_active(post.slot) else [s for s in SLOT_KINDS if market.is_active(s)]
+    if not kinds:
+        kinds = [post.slot]
+    for offset in range(POSTPONE_HORIZON_DAYS + 1):
+        d = now.date() + timedelta(days=offset)
+        for slot in sorted(kinds, key=lambda k: market.time_for(k)):
+            if _at(d, market.time_for(slot), tz) < now + POSTPONE_MARGIN:
+                continue
+            if (d.isoformat(), slot.value) not in occupied:
+                return d, slot
+    return None
+
+
+def reschedule_post(
+    repo: PostStateRepository,
+    post: CarouselPostPackage,
+    market: MarketProfile,
+    d: date,
+    slot: ContentSlot,
+    now_utc: datetime,
+    reason: str,
+) -> str:
+    """把貼文改到新的日期與內容線，並寫下順延標記。回傳給人看的新時間。"""
+    from app.production import _tz_offset_str
+
+    hhmm = market.time_for(slot)
+    post.slot = slot
+    post.scheduled_at_taipei = f"{d.isoformat()}T{hhmm}:00{_tz_offset_str(market.timezone, d.isoformat(), hhmm)}"
+    repo.upsert_post(post)
+    when = f"{d.isoformat()} {hhmm}"
+    log_id = repo.log_job_start(account_id=post.account_id, job="auto_publish", label=post.post_id, at=now_utc)
+    repo.log_job_finish(log_id, status=RESCHEDULED, summary=f"{reason}，順延到 {when}", at=now_utc)
+    return when
+
+
+def reschedule_overdue(repo: PostStateRepository, account_id: str, now_utc: datetime | None = None) -> list[str]:
+    """把已經過了發文時間、還沒發出去的「可發布」貼文依舊到新的順序排進之後的空檔。回傳每篇的結果。"""
+    now_utc = now_utc or datetime.now(UTC)
+    market = repo.get_market_profile(account_id)
+    tz = ZoneInfo(market.timezone)
+    posts = {p.post_id: p for p in repo.list_posts(account_id=account_id)}
+    taken = _occupied(posts)
+    overdue = []
+    for p in posts.values():
+        if p.status != PostStatus.READY or p.is_mock:
+            continue
+        d = date.fromisoformat(p.scheduled_at_taipei[:10])
+        if _at(d, market.time_for(p.slot), tz) + PUBLISH_GRACE < now_utc.astimezone(tz):
+            overdue.append(p)
+    overdue.sort(key=lambda p: p.scheduled_at_taipei)
+    results = []
+    for p in overdue:
+        found = next_free_slot(p, market, posts, now_utc, taken=taken)
+        if found is None:
+            results.append(f"{p.post_id}：{POSTPONE_HORIZON_DAYS} 天內沒有空的時段")
+            continue
+        taken.pop((p.scheduled_at_taipei[:10], p.slot.value), None)
+        when = reschedule_post(repo, p, market, found[0], found[1], now_utc, "手動重新排程過期貼文")
+        taken[(found[0].isoformat(), found[1].value)] = p.post_id
+        results.append(f"{p.post_id} → {when}")
+    return results
+
+
 def publish_mode(repo: PostStateRepository, account_id: str, market: MarketProfile) -> str:
     """none｜export（只備發布包）｜publish（交給發布流程）。"""
     binding = repo.get_tiktok_binding(account_id)
@@ -182,6 +308,7 @@ def plan(
         today = now.date()
         aid, handle = acc.account_id, acc.handle
         posts = {p.post_id: p for p in repo.list_posts(account_id=aid)}
+        taken = _occupied(posts)
 
         # 研究
         due = _at(today, market.auto_research_time, tz)
@@ -196,14 +323,19 @@ def plan(
         # 製作今天（補做）與明天的內容
         for d in (today, today + timedelta(days=1)):
             for slot in SLOT_KINDS:
+                if not market.is_active(slot):
+                    continue
                 slot_time = _at(d, market.time_for(slot), tz)
                 if d == today and slot_time <= now:
                     continue
                 post_id = make_post_id(aid, d.isoformat(), slot)
                 post = posts.get(post_id)
                 due = _at(d - timedelta(days=1), market.auto_prepare_time, tz)
-                if post is not None and post.status not in (PostStatus.FAILED, PostStatus.QUALITY_FAILED):
+                holder = taken.get((d.isoformat(), slot.value))
+                if post is not None and post.status not in UNUSABLE_STATUSES:
                     state, attempts = "done", 0
+                elif holder and holder != post_id:
+                    state, attempts = "done", 0  # 時段已被順延過來的貼文佔用，不再做新貼文
                 else:
                     state, attempts = _state_from_rows(repo.job_rows(account_id=aid, job="auto_produce", label=post_id), due, now)
                 actions.append(
@@ -236,7 +368,7 @@ def plan(
                 continue
             d = date.fromisoformat(d_str)
             due = _at(d, market.time_for(post.slot), tz)
-            rows = repo.job_rows(account_id=aid, job="auto_publish", label=post.post_id)
+            rows = publish_rows(repo, aid, post.post_id)
             state, attempts = _state_from_rows(rows, due, now)
             if state == "due" and now > due + PUBLISH_GRACE:
                 state = "missed"
@@ -312,13 +444,15 @@ def release_lock(path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _notify_once(repo: PostStateRepository, cfg: AppSettings, a: Action, state: str, title: str, message: str, now: datetime) -> None:
+def _notify_once(
+    repo: PostStateRepository, cfg: AppSettings, a: Action, state: str, title: str, message: str, now: datetime, level: str = "error"
+) -> None:
     key = f"{a.kind}|{a.target}"
     rows = repo.job_rows(account_id=a.account_id, job="auto_notify", label=key)
     if rows and rows[-1]["summary"] == state:
         return
     try:
-        send_notification(repo, cfg, title=title, message=message, level="error")
+        send_notification(repo, cfg, title=title, message=message, level=level)
     except Exception:  # noqa: BLE001 通知不能讓排程失敗
         pass
     log_id = repo.log_job_start(account_id=a.account_id, job="auto_notify", label=key, at=now)
@@ -372,6 +506,20 @@ def _execute(repo: PostStateRepository, cfg: AppSettings, root: Path, a: Action,
     except Exception as exc:  # noqa: BLE001
         repo.log_job_finish(log_id, status="error", error=redact_sensitive(str(exc)), at=now)
         return False, str(exc)
+
+
+def _postpone(repo: PostStateRepository, a: Action, now_utc: datetime) -> str:
+    """錯過發文時間的貼文改排到下一個空的時段；回傳說明，找不到空檔回空字串。"""
+    posts = {p.post_id: p for p in repo.list_posts(account_id=a.account_id)}
+    post = posts.get(a.target)
+    if post is None or post.status != PostStatus.READY:
+        return ""
+    market = repo.get_market_profile(a.account_id)
+    found = next_free_slot(post, market, posts, now_utc)
+    if found is None:
+        return ""
+    when = reschedule_post(repo, post, market, found[0], found[1], now_utc, "超過發文時間 2 小時還沒送出")
+    return f"超過發文時間 2 小時還沒送出，已順延到 {when}"
 
 
 def _pending_inbox_draft(repo: PostStateRepository, account_id: str, exclude_post_id: str, now_utc: datetime) -> str:
@@ -429,12 +577,17 @@ def tick(
                 if a.kind not in kinds:
                     continue
                 if a.state == "missed":
-                    if any(r["status"] == "missed" for r in repo.job_rows(account_id=a.account_id, job=a.job, label=a.target)):
+                    if any(r["status"] == "missed" for r in publish_rows(repo, a.account_id, a.target)):
+                        continue
+                    postponed = _postpone(repo, a, now_utc)
+                    if postponed:
+                        result.done.append(f"{a.text}：{postponed}"[:200])
+                        _notify_once(repo, cfg, a, f"postponed|{postponed}", f"{a.handle}　貼文順延", f"{a.text}\n{postponed}", now_utc, level="info")
                         continue
                     log_id = repo.log_job_start(account_id=a.account_id, job=a.job, label=a.target, at=now_utc)
-                    repo.log_job_finish(log_id, status="missed", summary="超過發文時間 2 小時，沒有自動發布", at=now_utc)
+                    repo.log_job_finish(log_id, status="missed", summary="超過發文時間 2 小時，而且之後沒有空的時段可以順延", at=now_utc)
                     result.failed.append(a.text)
-                    _notify_once(repo, cfg, a, "missed", f"{a.handle}　錯過發文時間", f"{a.text}\n超過發文時間 2 小時仍未發布。", now_utc)
+                    _notify_once(repo, cfg, a, "missed", f"{a.handle}　錯過發文時間", f"{a.text}\n超過發文時間 2 小時仍未發布，{POSTPONE_HORIZON_DAYS} 天內也沒有空的時段可以順延。", now_utc)
                     continue
                 if a.state != "due":
                     continue

@@ -75,6 +75,21 @@
         <summary><h2>品質檢查</h2>{% if review.qa_failed %}{{ chip(review.qa_failed|length ~ ' 項未通過', 'err') }}{% else %}{{ chip('全部通過', 'ok') }}{% endif %}<span class="sp"></span>{{ icon('i-chev', 'chev') }}</summary>
         <div class="pb"><div class="qa">{% for r in review.qa %}<div class="r {{ 'ok' if r.ok else 'bad' }}">{{ icon('i-check' if r.ok else 'i-alert') }}<span>{{ r.text }}</span></div>{% endfor %}</div></div>
       </details>
+      {% if review.cover_options %}
+      <details open class="panel" style="background:var(--surface-2);margin-top:12px" data-key="cover">
+        <summary><h2>封面標題候選</h2>{{ chip(review.cover_options|length, '') }}<span class="sp"></span>{{ icon('i-chev', 'chev') }}</summary>
+        <div class="pb stack">
+          <div class="small muted">目前封面：{{ review.cover_now.zh_tw.split('：')[0] }}<br><span lang="{{ market.target_language }}">{{ review.cover_now.title }}</span></div>
+          {% for i, opt in review.cover_options %}
+          <div class="row-flex" style="justify-content:space-between;gap:10px">
+            <div style="min-width:0">{{ opt.zh_tw }}<div class="small muted" lang="{{ market.target_language }}">{{ opt.title }}</div></div>
+            {% if review.cover_editable %}{{ action_btn('換上', '/studio/cover', busy='排版中…', vals={'post_id': p.post_id, 'index': i}, title='只重新排封面文字，不重畫照片；原本的標題會留在候選裡') }}{% endif %}
+          </div>
+          {% endfor %}
+          {% if not review.cover_editable %}<div class="small muted">這篇已送出、或是舊做法產生（文字畫在圖裡），不能直接換封面。</div>{% endif %}
+        </div>
+      </details>
+      {% endif %}
       {% if review.risk_flags %}
       <details open class="panel" style="background:var(--surface-2);margin-top:12px" data-key="risk">
         <summary><h2>風險提醒</h2>{{ chip(review.risk_flags|length, 'warn') }}<span class="sp"></span>{{ icon('i-chev', 'chev') }}</summary>

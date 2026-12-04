@@ -107,6 +107,7 @@ def produce_post(
             draft=draft,
             market=market if draft else None,
             brand_label=account.display_name if draft else None,
+            text_mode=cfg.text_render_mode,
         )
     except MediaValidationError as exc:
         failed = getattr(exc, "package", None)
@@ -120,8 +121,66 @@ def produce_post(
         raise
     if engine == "sample":
         pkg.is_mock = True
+    elif pkg.status == PostStatus.READY and needs_review(market, draft):
+        pkg.status = PostStatus.READY_TO_REVIEW  # 先停在待審稿，核准後才會排入發布
     repo.upsert_post(pkg)
     return pkg
+
+
+COVER_EDITABLE = (PostStatus.READY, PostStatus.READY_TO_REVIEW)
+
+
+def apply_cover_option(repo: PostStateRepository, post: CarouselPostPackage, option_index: int) -> str:
+    """把封面（第 1 頁）標題換成候選之一；原本的標題放回候選，之後可以換回來。只重新排字，不重畫照片。"""
+    from app.production import render_overlay_pair, split_zh
+
+    if post.status not in COVER_EDITABLE:
+        raise AutotokSystemError("只有「可發布」或「待審稿」的貼文能換封面標題", code="COVER_LOCKED")
+    post_dir = post.media_dir.parent
+    draft_file = post_dir / "draft.json"
+    if not (post_dir / "bg" / "slide_01.jpg").is_file() or not draft_file.is_file():
+        raise AutotokSystemError("這篇是舊做法產生的（文字直接畫在圖裡），不能只換封面標題，請重新製作", code="COVER_NOT_OVERLAY")
+    draft = EditorialDraft.model_validate_json(draft_file.read_text(encoding="utf-8"))
+    if not 0 <= option_index < len(draft.cover_options):
+        raise AutotokSystemError("找不到這個封面標題候選", code="COVER_NOT_FOUND")
+    from app.editorial import CoverOption
+
+    cover = draft.slides[0]
+    old_zh_head, zh_body = split_zh(cover.zh_tw)
+    chosen = draft.cover_options[option_index]
+    draft.cover_options[option_index] = CoverOption(title=cover.title, zh_tw=old_zh_head)
+    cover.title = chosen.title
+    cover.zh_tw = f"{chosen.zh_tw}：{zh_body}" if "：" in cover.zh_tw else chosen.zh_tw
+    draft_file.write_text(draft.model_dump_json(indent=2), encoding="utf-8")
+
+    market = repo.get_market_profile(post.account_id)
+    account = repo.get_account(post.account_id)
+    vi_path = render_overlay_pair(
+        post_dir, 1, post.slide_count, cover.title, cover.body, cover.zh_tw,
+        script=market.script, brand=account.display_name if account else "", handle=account.handle if account else "",
+    )  # fmt: skip
+    import hashlib
+
+    first = post.slides[0]
+    first.vi_text = f"{cover.title} — {cover.body}"
+    first.zh_tw_translation = cover.zh_tw
+    first.sha256 = hashlib.sha256(vi_path.read_bytes()).hexdigest()
+    repo.upsert_post(post)
+    return f"封面標題已換成「{chosen.zh_tw}」"
+
+
+def needs_review(market: MarketProfile, draft: EditorialDraft | None) -> bool:
+    """依帳號的審稿設定決定這篇要不要先給人看過。"""
+    if market.review_mode == "all":
+        return True
+    return market.review_mode == "risky" and draft is not None and bool(draft.risk_flags)
+
+
+def approve_post(repo: PostStateRepository, post_id: str) -> None:
+    """待審稿 → 可發布。已經錯過時段的話，排程器會自動順延到下一個空檔。"""
+    if repo.get_post_status(post_id) != PostStatus.READY_TO_REVIEW:
+        raise AutotokSystemError("這篇不是待審稿的貼文", code="NOT_IN_REVIEW")
+    repo.update_status(post_id, PostStatus.READY, last_error=None)
 
 
 def sync_post_to_notion(
@@ -186,6 +245,76 @@ def pick_topic(
             return topic, ""
         reasons.append(why)
     return None, reasons[0] if reasons else "案例都已使用過"
+
+
+IDEA_PREFIX = "idea-"
+REUSE_AFTER_DAYS = 30
+REUSE_NOTE = "（重做舊題目：請換一個全新的切角、封面標題與重點，不要重複上次的內容與例子）"
+
+
+def add_topic_ideas(repo: PostStateRepository, account_id: str, lines: list[str], slot: ContentSlot | None = None) -> int:
+    """手動加入題目點子（例如讀者留言裡的好問題）。自動製作會優先用這些題目。回傳新增幾筆。"""
+    import hashlib
+    from datetime import UTC, datetime
+
+    from app.models import TopicScoreBreakdown
+
+    added = 0
+    for raw in lines:
+        title = raw.strip()[:120]
+        if not title:
+            continue
+        tid = f"{IDEA_PREFIX}{account_id}-{hashlib.sha1(title.encode('utf-8')).hexdigest()[:10]}"
+        if repo.get_topic_opportunity(tid) is not None:
+            continue
+        score = TopicScoreBreakdown(
+            taiwan_audience_relevance=60, follow_motivation=60, share_save_motivation=60,
+            carousel_adaptability=60, data_credibility=60, weighted_total=60,
+        )  # fmt: skip
+        repo.upsert_topic_opportunity(
+            TopicOpportunity(
+                topic_id=tid, title_vi=title, title_zh_tw=title, angle="讀者想知道的問題或手動加入的題目，請直接、具體地回答",
+                recommended_slot=slot or ContentSlot.NOON_1130, score_breakdown=score, dedup_90d_passed=False,
+                dedup_reason="手動題目", experiment_hypothesis="讀者提問型題目是否提高收藏與留言",
+                created_at=datetime.now(UTC).isoformat(),
+            ),
+            account_id=account_id,
+        )  # fmt: skip
+        added += 1
+    return added
+
+
+def pending_ideas(repo: PostStateRepository, account_id: str) -> list[TopicOpportunity]:
+    ids = repo.list_topic_ids(account_id=account_id, status=TopicCandidateStatus.CANDIDATE.value, prefix=IDEA_PREFIX)
+    return [t for t in (repo.get_topic_opportunity(i) for i in ids) if t is not None]
+
+
+def pick_idea(repo: PostStateRepository, account_id: str, slot: ContentSlot) -> TopicOpportunity | None:
+    """手動題目點子優先（同內容線的先用），舊的先用。"""
+    ideas = pending_ideas(repo, account_id)
+    ideas.sort(key=lambda t: (t.recommended_slot != slot, t.created_at))
+    return ideas[0] if ideas else None
+
+
+def pick_reuse_topic(repo: PostStateRepository, account_id: str, *, min_age_days: int = REUSE_AFTER_DAYS) -> TopicOpportunity | None:
+    """新題目用完時：拿至少 min_age_days 天前用過的舊題目，換新切角重做（不是原樣重發，TikTok 會擋重複內容）。"""
+    from datetime import UTC, datetime, timedelta
+
+    cutoff = (datetime.now(UTC) - timedelta(days=min_age_days)).isoformat()
+    for tid in repo.list_topic_ids(account_id=account_id, status=TopicCandidateStatus.APPROVED.value):
+        topic = repo.get_topic_opportunity(tid)
+        if topic is not None and topic.created_at < cutoff:
+            return topic
+    return None
+
+
+def mark_topic_reused(repo: PostStateRepository, account_id: str, topic: TopicOpportunity) -> None:
+    """重做過的舊題目把時間更新成現在，之後 30 天不會再被挑到。"""
+    from datetime import UTC, datetime
+
+    topic.created_at = datetime.now(UTC).isoformat()
+    topic.status = TopicCandidateStatus.APPROVED
+    repo.upsert_topic_opportunity(topic, account_id=account_id)
 
 
 def _parts(case, market: MarketProfile) -> dict[str, float]:  # noqa: ANN001

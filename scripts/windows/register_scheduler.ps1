@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     在 Windows 工作排程器註冊「AutoTok 排程」：每 10 分鐘執行一次 scripts\windows\run_tick.ps1。
 .DESCRIPTION

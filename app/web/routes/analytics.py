@@ -9,6 +9,7 @@ from app.analytics import AnalyticsAgent, compute_post_observation_metrics
 from app.web.ui import render
 
 router = APIRouter()
+MIN_POSTS_FOR_ADVICE = 3
 
 
 def _pct(v: float | None) -> str:
@@ -27,11 +28,20 @@ def analytics(request: Request) -> HTMLResponse:
 
     summaries = []
     rows = []
+    best = ""
     if real:
         agent = AnalyticsAgent()
+        views_by_slot: dict[str, list[int]] = {}
+        for o in real:
+            if o.views is not None:
+                views_by_slot.setdefault(o.slot.value, []).append(o.views)
         for s in agent.summarize_by_slot(real):
+            v = views_by_slot.get(s.slot.value, [])
             summaries.append(
                 {
+                    "avg_views": f"{sum(v) / len(v):,.0f}" if v else "—",
+                    "avg_views_n": sum(v) / len(v) if v else None,
+                    "views_n": len(v),
                     "slot": s.slot,
                     "track": market.track_name(s.slot),
                     "time": market.time_for(s.slot),
@@ -46,5 +56,15 @@ def analytics(request: Request) -> HTMLResponse:
         for o in real:
             m = compute_post_observation_metrics(o)
             rows.append({"o": o, "rate": _pct(m.rate_value), "rate_kind": m.rate_type.value})
+        ranked = sorted((x for x in summaries if x["avg_views_n"] is not None), key=lambda x: -x["avg_views_n"])  # type: ignore[operator]
+        if len(ranked) >= 2:
+            top = ranked[0]
+            reliable = all(int(x["views_n"]) >= MIN_POSTS_FOR_ADVICE for x in ranked)  # type: ignore[call-overload]
+            best = f"目前平均觀看最高的時段是 {top['time']} {top['track']}（平均 {top['avg_views']}）" + (
+                "。" if reliable else f"；每個時段至少要有 {MIN_POSTS_FOR_ADVICE} 篇資料才可靠，先繼續記錄。"
+            )
     last_observed = max((o.observed_at for o in real), default=None)
-    return render(request, "analytics.html", "analytics", "成效", summaries=summaries, rows=rows, hidden_mock=hidden_mock, last_observed=last_observed)
+    return render(
+        request, "analytics.html", "analytics", "成效",
+        summaries=summaries, rows=rows, hidden_mock=hidden_mock, last_observed=last_observed, best=best,
+    )  # fmt: skip

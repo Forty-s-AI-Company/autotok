@@ -17,7 +17,7 @@ uv run python run.py
 
 ## Windows
 
-> 尚未在實體 Windows 機器上實測。
+> 目前的主機就是 Windows：排程由工作排程器每 10 分鐘執行 `scripts/windows/run_tick.ps1`，記錄在 `logs/scheduler.log`。
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass

@@ -5,16 +5,18 @@
 {% if not rows %}
 <div class="panel">
   {% call empty('還沒有成效資料' ~ ((' · 另有 ' ~ hidden_mock ~ ' 筆模擬資料已隱藏') if hidden_mock else '')) %}
-    <a class="btn" href="/settings#tiktok">查看 TikTok 連線</a>
+    <div class="small muted" style="margin-bottom:8px">目前的 TikTok 授權拿不到觀看數。請在內容庫「已發布」的貼文下方，把 TikTok App 數據分析裡的數字填進去。</div>
+    <a class="btn" href="/library?status=已發布">到內容庫記錄成效</a>
   {% endcall %}
 </div>
 {% else %}
+{% if best %}<div class="panel"><div class="pb">{{ best }}</div></div>{% endif %}
 <details class="panel" open data-key="slot-summary">
   <summary><h2>三個時段的表現</h2><span class="sp"></span>{{ icon('i-chev', 'chev') }}</summary>
   <div class="pb flush tbl"><table>
-    <thead><tr><th>時段</th><th class="num">貼文數</th><th class="num">平均互動率</th><th class="num">(收藏+分享)/觀看</th><th class="num">直接歸因新增粉絲</th><th class="num">時窗相關新增粉絲</th></tr></thead>
+    <thead><tr><th>時段</th><th class="num">貼文數</th><th class="num">平均觀看</th><th class="num">平均互動率</th><th class="num">(收藏+分享)/觀看</th><th class="num">直接歸因新增粉絲</th><th class="num">時窗相關新增粉絲</th></tr></thead>
     <tbody>{% for s in summaries %}
-      <tr><td class="nowrap mono">{{ s.time }}<br>{{ chip(s.track) }}</td><td class="num">{{ s.posts }}</td>
+      <tr><td class="nowrap mono">{{ s.time }}<br>{{ chip(s.track) }}</td><td class="num">{{ s.posts }}</td><td class="num">{{ s.avg_views }}</td>
         <td class="num">{{ s.full_rate }}{% if s.partial %}<div class="small muted">另有 {{ s.partial }} 篇僅部分指標</div>{% endif %}</td>
         <td class="num">{{ s.save_share }}</td><td class="num">{{ s.verified }}</td><td class="num">{{ s.correlated }}</td></tr>
     {% endfor %}</tbody></table></div>

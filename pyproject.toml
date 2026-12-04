@@ -18,6 +18,10 @@ dependencies = [
     "uvicorn>=0.30",
 ]
 
+[project.optional-dependencies]
+# 圖片改用 Vercel Blob 託管時才需要（IMAGE_HOST_BLOB=true）
+blob = ["vercel>=0.13.4"]
+
 [project.scripts]
 autotok-vn = "app.cli:main"
 

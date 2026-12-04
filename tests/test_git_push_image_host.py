@@ -174,3 +174,26 @@ def test_settings_choose_host_type(tmp_path: Path) -> None:
     pushing = image_host_from_settings(AppSettings(IMAGE_HOST_GIT_PUSH=True, IMAGE_HOST_GIT_BRANCH="deploy", **base))
     assert type(plain) is SyncDirImageHost
     assert isinstance(pushing, GitPushImageHost) and pushing.branch == "deploy"
+
+
+class AheadGit(FakeGit):
+    """模擬本機有尚未推送的 commit。"""
+
+    def __call__(self, args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        if args[:2] == ["rev-list", "--count"]:
+            self.calls.append(args)
+            self.cwds.append(cwd)
+            return subprocess.CompletedProcess(["git", *args], 0, "2\n", "")
+        return super().__call__(args, cwd)
+
+
+def test_unpushed_local_commits_block_the_media_push(tmp_path: Path) -> None:
+    """push origin main 會把本機所有未推送的 commit 一起部署：有的話就停下來，不複製也不推送。"""
+    files = _files(tmp_path)
+    git = AheadGit(tmp_path / "repo")
+    host = _host(tmp_path, git, _site(files)[0], [])
+    with pytest.raises(AutotokSystemError) as exc:
+        host.upload(PID, files)
+    assert exc.value.code == "IMAGE_HOST_UNPUSHED" and "2 個 commit" in str(exc.value)
+    assert "push" not in git.verbs() and "commit" not in git.verbs()
+    assert not (tmp_path / "repo/public/media" / PID).exists()
