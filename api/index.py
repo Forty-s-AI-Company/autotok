@@ -28,7 +28,14 @@ CLIENT_KEY = os.environ.get("TIKTOK_CLIENT_KEY", "sbaw5hpgnruu6rk1zy")
 CLIENT_SECRET = os.environ.get("TIKTOK_CLIENT_SECRET", "")
 BASE_DOMAIN = "https://studio.carry-digital-nomad.in.net"
 REDIRECT_URI = f"{BASE_DOMAIN}/api/auth/callback"
-SCOPES = "user.info.basic,video.upload"  # 與 TikTok 後台 Production 申請的權限一致：不要求直接發布
+# 與 TikTok 後台申請的權限一致：登入顯示帳號、帳號統計、讀取自己的貼文成效、送草稿、直接發布
+SCOPES = "user.info.basic,user.info.stats,video.list,video.upload,video.publish"
+PRIVACY_LABELS = {
+    "PUBLIC_TO_EVERYONE": "Everyone",
+    "MUTUAL_FOLLOW_FRIENDS": "Friends",
+    "FOLLOWER_OF_CREATOR": "Followers",
+    "SELF_ONLY": "Only me",
+}
 # 本機操作台（run.py）的授權回呼。TikTok 後台不收 localhost / 127.0.0.1，
 # 所以登記公開的 /api/tiktok/callback，再由這裡把 code、state 轉回本機；目標固定，不接受外部指定。
 LOCAL_TIKTOK_CALLBACK = "http://127.0.0.1:31026/tiktok/oauth/callback"
@@ -156,6 +163,53 @@ def build_payload(urls: list[str], title: str, description: str) -> dict:
     }
 
 
+class DirectPostError(ValueError):
+    """使用者的直接發布選項不符合 TikTok 規範。"""
+
+
+def build_direct_payload(urls: list[str], title: str, description: str, opts: dict, privacy_options: list[str]) -> dict:
+    """直接發布（DIRECT_POST）：隱私一定要使用者自己選（不給預設）、而且必須是 creator_info 允許的選項；
+    品牌內容不能設成只有自己可見（TikTok 規範）。"""
+    privacy = str(opts.get("privacy_level", ""))
+    if not privacy:
+        raise DirectPostError("Please choose who can see this post")
+    if privacy not in privacy_options:
+        raise DirectPostError("This privacy option is not available for your account")
+    branded = bool(opts.get("brand_content_toggle"))
+    if branded and privacy == "SELF_ONLY":
+        raise DirectPostError("Branded content can't be private. Please choose another privacy option")
+    return {
+        "media_type": "PHOTO",
+        "post_mode": "DIRECT_POST",
+        "post_info": {
+            "title": title[:TITLE_LIMIT],
+            "description": description[:DESCRIPTION_LIMIT],
+            "privacy_level": privacy,
+            "disable_comment": not bool(opts.get("allow_comment")),
+            "auto_add_music": bool(opts.get("auto_add_music")),
+            "brand_content_toggle": branded,
+            "brand_organic_toggle": bool(opts.get("brand_organic_toggle")),
+        },
+        "source_info": {"source": "PULL_FROM_URL", "photo_cover_index": 0, "photo_images": urls},
+    }
+
+
+def creator_info(token: str) -> dict:
+    return (tiktok_json("POST", "/v2/post/publish/creator_info/query/", token, {}).get("data") or {})
+
+
+VIDEO_FIELDS = "id,title,video_description,create_time,cover_image_url,share_url,view_count,like_count,comment_count,share_count"
+
+
+def account_stats(token: str) -> dict:
+    """帳號統計（user.info.stats）與最近的貼文成效（video.list）。"""
+    info = tiktok_json("GET", "/v2/user/info/?fields=display_name,avatar_url,follower_count,following_count,likes_count,video_count", token)
+    user = (info.get("data") or {}).get("user") or {}
+    vids = tiktok_json("POST", f"/v2/video/list/?fields={VIDEO_FIELDS}", token, {"max_count": 20})
+    videos = (vids.get("data") or {}).get("videos") or []
+    return {"user": user, "videos": videos}
+
+
 # ---------------------------------------------------------------------------
 # 頁面
 # ---------------------------------------------------------------------------
@@ -187,6 +241,12 @@ textarea{{min-height:110px;resize:vertical}}.hint{{color:var(--muted);font-size:
 .status{{margin-top:14px;font-size:15px}}.status.err{{color:var(--err)}}.status.ok{{color:var(--ok)}}
 .bar{{height:6px;background:var(--bg2);border-radius:4px;overflow:hidden;margin-top:10px}}.bar i{{display:block;height:100%;width:0;background:var(--accent)}}
 footer{{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-size:14px}}footer a{{color:var(--muted);margin-right:18px}}
+.modes{{display:grid;gap:10px}}.opt{{display:block;font-weight:400;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer}}
+.chk{{display:block;font-weight:400;margin:10px 0 0}}select{{width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:10px 12px;font:inherit}}
+.poster{{display:flex;align-items:center;gap:10px;margin-top:14px;color:var(--muted)}}.poster img{{width:36px;height:36px;border-radius:50%}}
+.stats{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}}.stats div{{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:12px}}.stats b{{display:block;font-size:22px}}
+table{{width:100%;border-collapse:collapse;font-size:14px}}th,td{{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}}td img{{width:48px;height:60px;object-fit:cover;border-radius:6px}}
+@media (max-width:640px){{.stats{{grid-template-columns:repeat(2,1fr)}}}}
 </style></head><body>
 <header><div class="wrap nav"><a class="brand" href="/"><img src="/logo.png" alt="Carry Studio logo" width="36" height="36">Carry Studio</a>{who}</div></header>
 """
@@ -224,8 +284,26 @@ STUDIO = """<main><div class="wrap">
 <p class="hint"><span id="dcount">0</span>/4000 · You can still edit the title and caption in TikTok before posting.</p>
 </div>
 <div class="card">
-<label>3. Send to TikTok</label>
-<button class="btn btn-primary" id="send" disabled>Send to my TikTok inbox</button>
+<label>3. How do you want to share it?</label>
+<div class="modes">
+<label class="opt"><input type="radio" name="mode" value="inbox" checked> <b>Send to my TikTok inbox as a draft</b><br><span class="hint">You finish editing and post it in the TikTok app.</span></label>
+<label class="opt"><input type="radio" name="mode" value="direct"> <b>Post directly to TikTok</b><br><span class="hint">Carry Studio posts it to your profile with the settings below.</span></label>
+</div>
+<div id="direct" hidden>
+<div class="poster" id="poster">Loading your TikTok account…</div>
+<label for="privacy" style="margin-top:12px">Who can see this post</label>
+<select id="privacy"><option value="">Select who can see this post</option></select>
+<label class="chk"><input type="checkbox" id="allow_comment"> Allow comments</label>
+<label class="chk"><input type="checkbox" id="auto_music"> Add recommended music</label>
+<label class="chk"><input type="checkbox" id="disclose"> Disclose commercial content <span class="hint">— turn on if this post promotes a brand, product or service</span></label>
+<div id="discloseOpts" hidden style="padding-left:24px">
+<label class="chk"><input type="checkbox" id="brand_organic"> Your brand <span class="hint">— you are promoting yourself or your own business. Labeled “Promotional content”.</span></label>
+<label class="chk"><input type="checkbox" id="brand_content"> Branded content <span class="hint">— you are promoting another brand or a third party. Labeled “Paid partnership”.</span></label>
+<p class="hint" id="discloseHint"></p>
+</div>
+<p class="hint" id="consent">By posting, you agree to TikTok's <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener">Music Usage Confirmation</a>.</p>
+</div>
+<button class="btn btn-primary" id="send" disabled style="margin-top:12px">Send to my TikTok inbox</button>
 <div class="bar" id="bar" hidden><i></i></div>
 <div class="status" id="status"></div>
 </div>
@@ -242,15 +320,33 @@ async function toJpeg(file){const bmp=await createImageBitmap(file);const s=Math
 function say(t,k){const s=$('#status');s.textContent=t;s.className='status '+(k||'');}
 function prog(x){$('#bar').hidden=false;$('#bar i').style.width=Math.round(x*100)+'%';}
 async function post(url,body,type){const r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':type||'application/json'},body});let j={};try{j=await r.json();}catch(e){}if(!r.ok)throw new Error(j.error||('Request failed ('+r.status+')'));return j;}
-$('#send').onclick=async()=>{const btn=$('#send');btn.disabled=true;try{
+let creator=null;const PL={PUBLIC_TO_EVERYONE:'Everyone',MUTUAL_FOLLOW_FRIENDS:'Friends',FOLLOWER_OF_CREATOR:'Followers',SELF_ONLY:'Only me'};
+const mode=()=>document.querySelector('input[name=mode]:checked').value;
+function refresh(){const d=mode()==='direct';$('#direct').hidden=!d;$('#send').textContent=d?'Post to TikTok':'Send to my TikTok inbox';
+ const disc=$('#disclose').checked;$('#discloseOpts').hidden=!disc;const bc=disc&&$('#brand_content').checked,bo=disc&&$('#brand_organic').checked;
+ const so=[...$('#privacy').options].find(o=>o.value==='SELF_ONLY');if(so){so.disabled=bc;if(bc&&$('#privacy').value==='SELF_ONLY')$('#privacy').value='';}
+ $('#discloseHint').textContent=disc&&!bc&&!bo?'Choose at least one option.':bc?'Branded content can\\'t be private.':'';
+ $('#consent').innerHTML='By posting, you agree to TikTok\\'s '+(bc?'<a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noopener">Branded Content Policy</a> and ':'')+'<a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener">Music Usage Confirmation</a>.';
+ let ok=photos.length>0;if(d)ok=ok&&!!creator&&!!$('#privacy').value&&!(disc&&!bc&&!bo);$('#send').disabled=!ok;}
+document.querySelectorAll('input[name=mode],#disclose,#brand_content,#brand_organic,#privacy').forEach(e=>e.addEventListener('change',()=>{if(mode()==='direct'&&!creator)loadCreator();refresh();}));
+async function loadCreator(){const r=await fetch('/api/creator',{credentials:'same-origin'});const j=await r.json();if(!r.ok){$('#poster').textContent=j.error||'Could not load your TikTok account.';return;}
+ creator=j;const p=$('#poster');p.innerHTML='';if(j.avatar_url){const i=document.createElement('img');i.src=j.avatar_url;p.appendChild(i);}const s=document.createElement('span');s.textContent='Posting to '+(j.nickname||'')+(j.username?' (@'+j.username+')':'');p.appendChild(s);
+ const sel=$('#privacy');sel.length=1;(j.privacy_level_options||[]).forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=PL[v]||v;sel.appendChild(o);});
+ const c=$('#allow_comment');c.disabled=!!j.comment_disabled;if(j.comment_disabled){c.checked=false;c.parentElement.title='Comments are turned off in your TikTok settings';}refresh();}
+const _draw=draw;draw=function(){_draw();refresh();};
+$('#send').onclick=async()=>{const btn=$('#send');btn.disabled=true;const direct=mode()==='direct';try{
  await post('/api/batch','{}');
  for(let i=0;i<photos.length;i++){say('Uploading photo '+(i+1)+' of '+photos.length+'…');const jpg=await toJpeg(photos[i].file);await post('/api/upload?i='+(i+1),jpg,'image/jpeg');prog((i+1)/(photos.length+2));}
- say('Sending to TikTok…');const res=await post('/api/publish',JSON.stringify({title:$('#title').value,description:$('#desc').value}));prog((photos.length+1)/(photos.length+2));
+ say(direct?'Posting to TikTok…':'Sending to TikTok…');
+ const body={title:$('#title').value,description:$('#desc').value,mode:mode()};
+ if(direct){Object.assign(body,{privacy_level:$('#privacy').value,allow_comment:$('#allow_comment').checked,auto_add_music:$('#auto_music').checked,brand_content_toggle:$('#disclose').checked&&$('#brand_content').checked,brand_organic_toggle:$('#disclose').checked&&$('#brand_organic').checked});}
+ const res=await post('/api/publish',JSON.stringify(body));prog((photos.length+1)/(photos.length+2));
  for(let t=0;t<40;t++){await new Promise(r=>setTimeout(r,3000));const r=await fetch('/api/status?publish_id='+encodeURIComponent(res.publish_id),{credentials:'same-origin'});const j=await r.json();
-  if(j.status==='SEND_TO_USER_INBOX'||j.status==='PUBLISH_COMPLETE'){prog(1);say('Sent! Open the TikTok app and check your inbox notifications to finish and post your carousel.','ok');photos=[];draw();return;}
+  if(j.status==='PUBLISH_COMPLETE'){prog(1);say('Posted! It may take a few minutes to appear on your TikTok profile. See it later in My posts.','ok');photos=[];draw();return;}
+  if(j.status==='SEND_TO_USER_INBOX'){prog(1);say('Sent! Open the TikTok app and check your inbox notifications to finish and post your carousel.','ok');photos=[];draw();return;}
   if(j.status==='FAILED'){say('TikTok could not process the photos: '+(j.fail_reason||'unknown reason')+'. Please try again.','err');btn.disabled=false;return;}
   say('TikTok is processing your photos…');}
- say('TikTok is still processing. Check your TikTok inbox in a few minutes.','ok');
+ say(direct?'TikTok is still processing. Your post will appear on your profile in a few minutes.':'TikTok is still processing. Check your TikTok inbox in a few minutes.','ok');
 }catch(e){say(e.message,'err');btn.disabled=false;}};
 </script>"""
 
@@ -259,7 +355,28 @@ def page(title: str, body: str, *, who: str = "") -> str:
     return PAGE_HEAD.format(title=esc(title), who=who) + body + PAGE_FOOT
 
 
-WHO_SIGNED_IN = '<div class="who" id="who"><img alt="" hidden><span>Signed in with TikTok</span><a href="/api/auth/logout">Sign out</a></div>'
+WHO_SIGNED_IN = '<div class="who" id="who"><a href="/studio">Create</a><a href="/studio/posts">My posts</a><img alt="" hidden><span>Signed in with TikTok</span><a href="/api/auth/logout">Sign out</a></div>'
+
+POSTS = """<main><div class="wrap">
+<h1>My posts</h1>
+<p class="lead">Your TikTok account at a glance and how your recent posts are doing. Numbers come from TikTok and update every time you open this page.</p>
+<div class="card"><div class="stats" id="stats"><div><span class="hint">Followers</span><b id="s_f">–</b></div><div><span class="hint">Following</span><b id="s_g">–</b></div><div><span class="hint">Likes</span><b id="s_l">–</b></div><div><span class="hint">Posts</span><b id="s_v">–</b></div></div></div>
+<div class="card"><table><thead><tr><th></th><th>Post</th><th>Date</th><th>Views</th><th>Likes</th><th>Comments</th><th>Shares</th></tr></thead><tbody id="rows"><tr><td colspan="7" class="hint">Loading…</td></tr></tbody></table>
+<p class="hint">Only your public posts are listed. Carry Studio reads these numbers from TikTok when you open this page and does not store them.</p></div>
+</div></main>
+<script>
+const $=s=>document.querySelector(s);const n=v=>v==null?'–':Number(v).toLocaleString();
+fetch('/api/me',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(u=>{if(!u||!u.display_name)return;const w=$('#who');w.querySelector('span').textContent=u.display_name;if(u.avatar_url){const i=w.querySelector('img');i.src=u.avatar_url;i.hidden=false;}});
+fetch('/api/stats',{credentials:'same-origin'}).then(r=>r.json().then(j=>[r.ok,j])).then(([ok,j])=>{const tb=$('#rows');tb.innerHTML='';
+ if(!ok){tb.innerHTML='<tr><td colspan="7"></td></tr>';tb.querySelector('td').textContent=j.error||'Could not load your posts.';return;}
+ const u=j.user||{};$('#s_f').textContent=n(u.follower_count);$('#s_g').textContent=n(u.following_count);$('#s_l').textContent=n(u.likes_count);$('#s_v').textContent=n(u.video_count);
+ if(!(j.videos||[]).length){tb.innerHTML='<tr><td colspan="7" class="hint">No public posts yet.</td></tr>';return;}
+ for(const v of j.videos){const tr=document.createElement('tr');const c=[document.createElement('td'),document.createElement('td')];
+  if(v.cover_image_url){const i=document.createElement('img');i.src=v.cover_image_url;i.alt='';c[0].appendChild(i);}
+  const a=document.createElement('a');a.href=v.share_url||'#';a.target='_blank';a.rel='noopener';a.textContent=(v.title||v.video_description||'(no title)').slice(0,80);c[1].appendChild(a);
+  tr.append(...c);for(const x of [v.create_time?new Date(v.create_time*1000).toLocaleDateString():'–',n(v.view_count),n(v.like_count),n(v.comment_count),n(v.share_count)]){const td=document.createElement('td');td.textContent=x;tr.appendChild(td);}
+  tb.appendChild(tr);}});
+</script>"""
 
 
 class handler(BaseHTTPRequestHandler):
@@ -368,10 +485,35 @@ class handler(BaseHTTPRequestHandler):
             )
             return
 
-        if route == "studio":
+        if route in ("studio", "studio/posts"):
             signed_in = bool(self._cookie(TOKEN_COOKIE))
-            body = STUDIO if signed_in else SIGNED_OUT
-            self._send_html(200, page("Studio | Carry Studio", body, who=WHO_SIGNED_IN if signed_in else ""))
+            body = SIGNED_OUT if not signed_in else (POSTS if route == "studio/posts" else STUDIO)
+            title = "My posts | Carry Studio" if route == "studio/posts" and signed_in else "Studio | Carry Studio"
+            self._send_html(200, page(title, body, who=WHO_SIGNED_IN if signed_in else ""))
+            return
+
+        if route in ("creator", "stats"):
+            token = self._cookie(TOKEN_COOKIE)
+            if not token:
+                self._send_json(401, {"error": "Your session has expired. Please sign in again."})
+                return
+            if route == "creator":
+                info = creator_info(token)
+                if not info.get("privacy_level_options"):
+                    self._send_json(502, {"error": "TikTok did not return your posting options. Please sign in again."})
+                    return
+                self._send_json(
+                    200,
+                    {
+                        "nickname": info.get("creator_nickname", ""),
+                        "username": info.get("creator_username", ""),
+                        "avatar_url": info.get("creator_avatar_url", ""),
+                        "privacy_level_options": [o for o in info.get("privacy_level_options", []) if o in PRIVACY_LABELS],
+                        "comment_disabled": bool(info.get("comment_disabled")),
+                    },
+                )
+                return
+            self._send_json(200, account_stats(token))
             return
 
         if route == "me":
@@ -530,7 +672,17 @@ class handler(BaseHTTPRequestHandler):
         if not urls:
             self._send_json(400, {"error": "No photos found. Please add photos and try again."})
             return
-        res = tiktok_json("POST", "/v2/post/publish/content/init/", token, build_payload(urls, title, description))
+        if data.get("mode") == "direct":
+            # 隱私選項以 TikTok 當下回傳的為準（審核通過前只有「只有自己」）
+            options = [o for o in creator_info(token).get("privacy_level_options", []) if o in PRIVACY_LABELS]
+            try:
+                payload = build_direct_payload(urls, title, description, data, options)
+            except DirectPostError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+        else:
+            payload = build_payload(urls, title, description)
+        res = tiktok_json("POST", "/v2/post/publish/content/init/", token, payload)
         publish_id = (res.get("data") or {}).get("publish_id")
         if not publish_id:
             err = res.get("error") or {}

@@ -4,6 +4,7 @@
     { "source": "/terms", "destination": "/terms/index.html" },
     { "source": "/privacy", "destination": "/privacy/index.html" },
     { "source": "/studio", "destination": "/api/index.py?__path=studio" },
+    { "source": "/studio/(.*)", "destination": "/api/index.py?__path=studio/$1" },
     { "source": "/blob/(.*)", "destination": "/api/index.py?__path=blob/$1" },
     { "source": "/api/(.*)", "destination": "/api/index.py?__path=$1" }
   ],

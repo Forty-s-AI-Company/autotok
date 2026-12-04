@@ -52,12 +52,12 @@ class FakeResponse(io.BytesIO):
 
 
 def test_login_requests_only_the_scopes_declared_in_production() -> None:
-    """網站自己的授權入口只能要 user.info.basic 與 video.upload，不能多要直接發布的 video.publish。"""
+    """網站的授權入口要的權限必須和 TikTok 後台申請的完全一致（登入、帳號統計、貼文成效、送草稿、直接發布）。"""
     with server() as port:
         status, headers, _ = request(port, "GET", "/api/index.py?__path=auth/login")
     assert status == 302
     q = parse_qs(urlparse(headers["location"]).query)
-    assert q["scope"] == ["user.info.basic,video.upload"]
+    assert q["scope"] == ["user.info.basic,user.info.stats,video.list,video.upload,video.publish"]
     assert "studio.carry-digital-nomad.in.net" in q["redirect_uri"][0] and "autotok" not in q["redirect_uri"][0]
 
 
@@ -240,3 +240,68 @@ def test_logout_clears_cookies() -> None:
         status, headers, _ = request_raw(port, "/api/index.py?__path=auth/logout")
     cookies = [v for k, v in headers if k.lower() == "set-cookie"]
     assert status == 302 and any(c.startswith("cs_tt=;") and "Max-Age=0" in c for c in cookies)
+
+
+def test_direct_post_requires_an_explicit_allowed_privacy_choice() -> None:
+    urls = ["https://studio.carry-digital-nomad.in.net/blob/w-x/slide_01.jpg"]
+    opts = ["SELF_ONLY", "PUBLIC_TO_EVERYONE"]
+    with pytest.raises(handler_mod.DirectPostError):
+        handler_mod.build_direct_payload(urls, "t", "d", {}, opts)  # 不給預設隱私
+    with pytest.raises(handler_mod.DirectPostError):
+        handler_mod.build_direct_payload(urls, "t", "d", {"privacy_level": "FOLLOWER_OF_CREATOR"}, opts)  # 不在帳號可用選項內
+    with pytest.raises(handler_mod.DirectPostError):
+        handler_mod.build_direct_payload(urls, "t", "d", {"privacy_level": "SELF_ONLY", "brand_content_toggle": True}, opts)
+    p = handler_mod.build_direct_payload(urls, "t", "d", {"privacy_level": "PUBLIC_TO_EVERYONE", "allow_comment": False, "brand_organic_toggle": True}, opts)
+    info = p["post_info"]
+    assert p["post_mode"] == "DIRECT_POST" and info["privacy_level"] == "PUBLIC_TO_EVERYONE"
+    assert info["disable_comment"] is True and info["brand_organic_toggle"] is True and info["brand_content_toggle"] is False
+    assert info["auto_add_music"] is False  # 使用者沒勾就不加音樂
+
+
+def test_direct_publish_checks_options_from_tiktok(fake_blob: dict[str, bytes], monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_blob[f"media/w-{BATCH}/slide_01.jpg"] = b"x"
+    sent: list[dict] = []
+
+    def fake_tiktok(method, path, token, payload=None):  # noqa: ANN001, ANN202
+        if path.endswith("creator_info/query/"):
+            return {"data": {"privacy_level_options": ["SELF_ONLY"], "creator_nickname": "Carry"}}
+        sent.append(payload or {})
+        return {"data": {"publish_id": "p_direct"}}
+
+    monkeypatch.setattr(handler_mod, "tiktok_json", fake_tiktok)
+    hdr = {**SIGNED, "Content-Type": "application/json"}
+    with server() as port:
+        bad, _, body = request(port, "POST", "/api/index.py?__path=publish", json.dumps({"mode": "direct", "privacy_level": "PUBLIC_TO_EVERYONE"}), hdr)
+        ok, _, _ = request(port, "POST", "/api/index.py?__path=publish", json.dumps({"mode": "direct", "privacy_level": "SELF_ONLY"}), hdr)
+    assert bad == 400 and "not available" in body and ok == 200
+    assert sent[0]["post_mode"] == "DIRECT_POST" and sent[0]["post_info"]["privacy_level"] == "SELF_ONLY"
+
+
+def test_creator_and_stats_need_sign_in_and_return_tiktok_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_tiktok(method, path, token, payload=None):  # noqa: ANN001, ANN202
+        if "creator_info" in path:
+            return {"data": {"privacy_level_options": ["SELF_ONLY", "WEIRD"], "creator_nickname": "Carry", "creator_username": "carry.vietnam.tw", "comment_disabled": True}}
+        if "/user/info/" in path:
+            return {"data": {"user": {"follower_count": 120, "likes_count": 900}}}
+        return {"data": {"videos": [{"id": "1", "title": "Tết", "view_count": 1500}]}}
+
+    monkeypatch.setattr(handler_mod, "tiktok_json", fake_tiktok)
+    with server() as port:
+        anon, _, _ = request(port, "GET", "/api/index.py?__path=stats")
+        _, _, c = request(port, "GET", "/api/index.py?__path=creator", headers={"Cookie": "cs_tt=act.abc"})
+        _, _, s = request(port, "GET", "/api/index.py?__path=stats", headers={"Cookie": "cs_tt=act.abc"})
+        _, _, posts_page = request(port, "GET", "/api/index.py?__path=studio/posts", headers={"Cookie": "cs_tt=act.abc"})
+    assert anon == 401
+    creator = json.loads(c)
+    assert creator["privacy_level_options"] == ["SELF_ONLY"] and creator["comment_disabled"] is True and creator["username"] == "carry.vietnam.tw"
+    stats = json.loads(s)
+    assert stats["user"]["follower_count"] == 120 and stats["videos"][0]["view_count"] == 1500
+    assert "My posts" in posts_page and "/api/stats" in posts_page
+
+
+def test_studio_page_has_the_direct_post_disclosures() -> None:
+    with server() as port:
+        _, _, html = request(port, "GET", "/api/index.py?__path=studio", headers={"Cookie": "cs_tt=act.abc"})
+    for text in ("Post directly to TikTok", "Who can see this post", "Select who can see this post", "Allow comments",
+                 "Disclose commercial content", "Your brand", "Branded content", "Music Usage Confirmation", "Paid partnership"):
+        assert text in html, text
