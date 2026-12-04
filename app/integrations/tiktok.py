@@ -26,8 +26,11 @@ TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
 CREATOR_INFO_URL = "https://open.tiktokapis.com/v2/post/publish/creator_info/query/"
 PHOTO_INIT_URL = "https://open.tiktokapis.com/v2/post/publish/content/init/"
 STATUS_URL = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
-SCOPES = "user.info.basic,video.publish,video.upload"
-SCOPES_INBOX = "user.info.basic,video.upload"  # 收件匣草稿模式只需要上傳權限，不要求直接發布的權限
+USER_INFO_URL = "https://open.tiktokapis.com/v2/user/info/"
+VIDEO_LIST_URL = "https://open.tiktokapis.com/v2/video/list/"
+VIDEO_FIELDS = "id,title,video_description,create_time,share_url,view_count,like_count,comment_count,share_count"
+SCOPES = "user.info.basic,user.info.stats,video.list,video.publish,video.upload"
+SCOPES_INBOX = "user.info.basic,user.info.stats,video.list,video.upload"  # 收件匣草稿模式只需要上傳權限，不要求直接發布的權限
 _STATE_TTL = 600
 
 
@@ -202,3 +205,30 @@ class TikTokClient:
         data = self._post(STATUS_URL, headers=self._auth_headers(access_token), json={"publish_id": publish_id})
         inner = data.get("data")
         return inner if isinstance(inner, dict) else {}
+
+    def list_videos(self, access_token: str, *, max_pages: int = 5) -> list[dict[str, object]]:
+        """自己帳號的公開貼文（含照片輪播）與觀看、讚、留言、分享數（video.list）。最新的在前。"""
+        out: list[dict[str, object]] = []
+        cursor: int | None = None
+        for _ in range(max_pages):
+            body: dict[str, object] = {"max_count": 20, **({"cursor": cursor} if cursor else {})}
+            data = self._post(f"{VIDEO_LIST_URL}?fields={VIDEO_FIELDS}", headers=self._auth_headers(access_token), json=body)
+            inner = data.get("data") if isinstance(data.get("data"), dict) else {}
+            out.extend(v for v in inner.get("videos", []) if isinstance(v, dict))  # type: ignore[union-attr]
+            if not inner.get("has_more") or not inner.get("cursor"):  # type: ignore[union-attr]
+                break
+            cursor = int(inner["cursor"])  # type: ignore[index, arg-type]
+        return out
+
+    def user_stats(self, access_token: str) -> dict[str, object]:
+        """粉絲、追蹤、總讚數、貼文數（user.info.stats）。"""
+        try:
+            with httpx.Client(transport=self._transport, timeout=20) as c:
+                r = c.get(USER_INFO_URL, params={"fields": "follower_count,following_count,likes_count,video_count"}, headers=self._auth_headers(access_token))
+        except httpx.HTTPError as exc:
+            raise AutotokSystemError(f"連不上 TikTok：{exc}", code="TIKTOK_NETWORK") from exc
+        data = r.json() if r.content else {}
+        if r.status_code >= 400:
+            raise AutotokSystemError(f"TikTok API 錯誤（{r.status_code}）：{str(data)[:200]}", code="TIKTOK_API")
+        user = (data.get("data") or {}).get("user") or {}
+        return user if isinstance(user, dict) else {}

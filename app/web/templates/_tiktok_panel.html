@@ -11,6 +11,7 @@
 <div class="row-flex" style="margin-top:12px">
   {% if connected %}
     {{ action_btn('重新檢查能力', '/tiktok/refresh', busy='檢查中…', icon_name='i-refresh', vals={'account_id': account.account_id}) }}
+    {{ action_btn('重新授權', '/tiktok/connect', busy='前往 TikTok…', vals={'account_id': account.account_id}, title='權限有變更（例如新增自動抓成效）時，重新授權一次就會取得新權限') }}
     {{ action_btn('中斷授權', '/tiktok/disconnect', busy='處理中…', kind='ghost', vals={'account_id': account.account_id}, confirm='中斷後只能匯出，不能用 API 發布。確定？') }}
   {% else %}
     {{ action_btn('用 TikTok 授權', '/tiktok/connect', busy='前往 TikTok…', kind='primary', vals={'account_id': account.account_id}, disabled=not app_ready, title='' if app_ready else '請先在 .env 設定 TIKTOK_CLIENT_KEY 與 TIKTOK_CLIENT_SECRET') }}

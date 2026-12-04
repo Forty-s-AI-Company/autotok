@@ -140,7 +140,7 @@
     <div class="wrap hero">
       <div>
         <h1>Turn your photos into a <span>TikTok photo carousel</span> draft.</h1>
-        <p>Carry Studio is a free web tool for TikTok creators. Sign in with TikTok, add up to 35 photos, write a title and caption, and Carry Studio sends them to your TikTok inbox as a photo carousel draft. You finish, choose who can see it, and post it in the TikTok app.</p>
+        <p>Carry Studio is a free web tool for TikTok creators. Sign in with TikTok, add up to 35 photos, write a title and caption, then send them to your TikTok inbox as a draft or post them directly with the privacy settings you choose. Track how your posts are doing in one place.</p>
         <div class="btns">
           <a class="btn btn-primary" href="/studio">Open Carry Studio</a>
           <a class="btn btn-ghost" href="#how-it-works">See how it works</a>
@@ -158,8 +158,8 @@
           <div class="card"><div class="ico">🖼️</div><h3>Up to 35 photos</h3><p>Choose JPEG, PNG or WebP photos. They are resized in your browser to fit TikTok photo posts (up to 1080×1920).</p></div>
           <div class="card"><div class="ico">↔️</div><h3>Order & cover</h3><p>Reorder or remove photos before sending. The first photo becomes the cover of your carousel.</p></div>
           <div class="card"><div class="ico">✍️</div><h3>Title & caption</h3><p>Write a title and caption with hashtags. You can still edit both in TikTok before posting.</p></div>
-          <div class="card"><div class="ico">📥</div><h3>Send to TikTok drafts</h3><p>Your carousel arrives in your TikTok inbox as a draft. Carry Studio never posts publicly for you.</p></div>
-          <div class="card"><div class="ico">🧹</div><h3>Photos deleted automatically</h3><p>Uploaded photos are kept only until TikTok has received them, and never longer than 24 hours.</p></div>
+          <div class="card"><div class="ico">📥</div><h3>Draft or direct post</h3><p>Send the carousel to your TikTok inbox as a draft, or post it directly with the privacy, comment and disclosure settings you choose.</p></div>
+          <div class="card"><div class="ico">📊</div><h3>My posts</h3><p>See your followers and likes, and the views, likes, comments and shares of your recent public posts.</p></div>
         </div>
       </div>
     </section>
@@ -203,12 +203,14 @@
               <tr><th>Product / scope</th><th>What Carry Studio uses it for</th></tr>
               <tr><td><strong>Login Kit</strong><br><code>user.info.basic</code></td><td>Signs you in with TikTok and shows the connected account's display name and profile photo, so you know where the draft will go.</td></tr>
               <tr><td><strong>Content Posting API</strong><br><code>video.upload</code></td><td>Sends your photos to your TikTok inbox as a photo carousel draft (Upload to TikTok). You complete and post it in the TikTok app.</td></tr>
+              <tr><td><strong>Content Posting API</strong><br><code>video.publish</code></td><td>Posts your carousel directly to your profile (Direct Post), only when you choose it and with the privacy, comment, music and commercial-content settings you select.</td></tr>
+              <tr><td><strong>Login Kit</strong><br><code>user.info.stats</code>, <code>video.list</code></td><td>Shows your follower and like counts and the views, likes, comments and shares of your own public posts on the “My posts” page.</td></tr>
             </table>
           </div>
           <div class="card">
             <h3>What we do not do</h3>
             <ul class="check">
-              <li>We never post publicly on your behalf. Every post is finished and published by you in TikTok.</li>
+              <li>We never post anything you did not ask us to post, and we never choose your privacy setting for you.</li>
               <li>We do not read your followers, messages, videos or other users' data.</li>
               <li>We do not store your TikTok access token on our servers. It stays in your browser for one hour.</li>
               <li>You can sign out at any time, and disconnect Carry Studio in TikTok under <em>Security & permissions → Apps</em>.</li>
@@ -222,7 +224,7 @@
       <div class="wrap">
         <h2>FAQ</h2>
         <details><summary>Who is Carry Studio for?</summary><p>Any TikTok creator who wants to prepare photo carousel posts on a computer and send them to TikTok. It is free to use.</p></details>
-        <details><summary>Does Carry Studio post to TikTok automatically?</summary><p>No. Carry Studio only sends your photos to your TikTok inbox as a draft. You open the draft in the TikTok app, can edit it, and decide whether and when to post.</p></details>
+        <details><summary>Does Carry Studio post to TikTok automatically?</summary><p>Only when you ask it to. You can send a draft to your TikTok inbox and post it yourself in the TikTok app, or choose “Post directly to TikTok”, pick who can see it and click Post.</p></details>
         <details><summary>What happens to my photos?</summary><p>They are stored temporarily so TikTok can download them, then deleted as soon as TikTok has received them. Photos that were never sent are deleted within 24 hours. Details are in our <a href="/privacy/">Privacy Policy</a>.</p></details>
         <details><summary>Do I need a new account?</summary><p>No. You sign in with your existing TikTok account. Carry Studio does not ask for a password.</p></details>
         <details><summary>How do I disconnect my TikTok account?</summary><p>Click “Sign out” in Carry Studio. To remove access completely, in the TikTok app go to Settings and privacy → Security & permissions → Apps and permissions, and remove Carry Studio.</p></details>

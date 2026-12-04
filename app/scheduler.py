@@ -91,8 +91,31 @@ def _default_research(repo: PostStateRepository, cfg: AppSettings, account_id: s
         # 沒找到新案例不是故障：沿用資料庫既有案例，不要每天失敗三次並發失敗通知
         existing = len(repo.list_research_cases(days=CASE_WINDOW_DAYS))
         summary = f"這次沒有找到新案例，沿用資料庫既有的 {existing} 筆"
-    copy = refresh_if_due(repo, cfg, account_id, market)  # 文案手法庫每 7 天更新一次；失敗不影響研究
-    return f"{summary}；{copy}" if copy else summary
+    extras = [_safe_metrics(repo, cfg, account_id), refresh_if_due(repo, cfg, account_id, market)]  # 失敗都不影響研究
+    return "；".join([summary, *[x for x in extras if x]])
+
+
+METRICS_THROTTLE = timedelta(minutes=30)
+
+
+def _safe_metrics(repo: PostStateRepository, cfg: AppSettings, account_id: str, now: datetime | None = None) -> str:
+    """用 TikTok API 抓自己貼文的成效；失敗只回說明，不讓排程失敗。"""
+    from app.metrics import sync_metrics
+
+    now = now or datetime.now(UTC)
+    repo.set_app_setting(f"metrics_last:{account_id}", now.isoformat())
+    try:
+        return sync_metrics(repo, cfg, account_id, now=now)
+    except Exception as exc:  # noqa: BLE001
+        return f"抓成效沒成功：{redact_sensitive(str(exc))[:120]}"
+
+
+def _detect_published(repo: PostStateRepository, cfg: AppSettings, account_id: str, now: datetime) -> None:
+    """收件匣草稿卡住時順便查 TikTok：使用者已經在 App 發布的話自動標記，下一篇就能送出（最多每 30 分鐘查一次）。"""
+    last = _parse(repo.get_app_setting(f"metrics_last:{account_id}", ""))
+    if last and now - last < METRICS_THROTTLE:
+        return
+    _safe_metrics(repo, cfg, account_id, now)
 
 
 def _default_produce(
@@ -630,6 +653,9 @@ def tick(
                     continue
                 if a.kind == "publish" and cfg.tiktok_post_mode == "inbox":
                     waiting = _pending_inbox_draft(repo, a.account_id, a.target, now_utc)
+                    if waiting and not dry_run:
+                        _detect_published(repo, cfg, a.account_id, now_utc)
+                        waiting = _pending_inbox_draft(repo, a.account_id, a.target, now_utc)
                     if waiting:
                         # TikTok 通知只會打開最舊的待處理草稿；前一篇沒處理完就送下一篇，新草稿會被擋在後面看不到
                         _notify_once(repo, cfg, a, f"inbox_pending|{waiting}", f"{a.handle}　先不送下一篇草稿", f"{a.text}\n收件匣還有一篇沒發布的草稿（{waiting}）。請在 TikTok 發布後，到內容庫按「標記為已發布」，下一篇才會送出。", now_utc)
