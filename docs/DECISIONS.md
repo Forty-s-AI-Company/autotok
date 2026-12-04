@@ -126,3 +126,4 @@
   - 照片暫存在 Blob `media/w-<隨機批次>/`，查到 TikTok 已收到就刪；每日 Vercel Cron（`/api/cron/cleanup`，`CRON_SECRET`）刪掉超過 24 小時的。本機排程的 `media/post-…` 不受影響。
   - 首頁、隱私權政策、服務條款改寫為公開服務。本機自動排程（操作台）仍是團隊自用，不對外。
 - **限制**：正式版通過前只有 Sandbox 目標使用者能登入。
+- **送審**：2026-12-05 實測（登入、上傳 6 張、收件匣收到、暫存照片自動刪除）後，撤回前一次送審，描述改為公開網頁工具、換上新示範影片 `artifacts/carry_studio_demo_public.mp4`（`scripts/build_demo_video.py`，全部是實際操作截圖），重新送審。
