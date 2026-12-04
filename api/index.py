@@ -256,11 +256,13 @@ PAGE_FOOT = """<footer><div class="wrap"><a href="/">Home</a><a href="/terms/">T
 
 SIGNED_OUT = """<main><div class="wrap">
 <h1>Sign in to Carry Studio</h1>
-<p class="lead">Connect your TikTok account to send your own photos to your TikTok inbox as a photo carousel draft. You finish and post it in the TikTok app.</p>
+<p class="lead">Connect your TikTok account to send your own photos to TikTok as a photo carousel — as a draft in your inbox or posted directly — and see how your posts are doing.</p>
 <div class="card">
-<p>Carry Studio asks TikTok for two permissions only:</p>
+<p>Carry Studio asks TikTok for these permissions:</p>
 <ul><li><strong>user.info.basic</strong> — shows which TikTok account you are signed in with (name and profile photo).</li>
-<li><strong>video.upload</strong> — sends your photos to your TikTok inbox as a draft. Nothing is posted publicly by Carry Studio.</li></ul>
+<li><strong>video.upload</strong> — sends your photos to your TikTok inbox as a draft when you choose “Send to my TikTok inbox”.</li>
+<li><strong>video.publish</strong> — posts your photos to your profile only when you choose “Post directly to TikTok”, with the privacy and other settings you pick.</li>
+<li><strong>user.info.stats</strong> and <strong>video.list</strong> — show your follower and like counts and the views, likes, comments and shares of your public posts on “My posts”.</li></ul>
 <p><a class="btn btn-primary" href="/api/auth/login">Continue with TikTok</a></p>
 <p class="hint">By continuing you agree to our <a href="/terms/">Terms of Service</a> and <a href="/privacy/">Privacy Policy</a>.</p>
 </div></div></main>"""
