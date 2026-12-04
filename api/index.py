@@ -268,8 +268,8 @@ SIGNED_OUT = """<main><div class="wrap">
 </div></div></main>"""
 
 STUDIO = """<main><div class="wrap">
-<h1>Create a photo carousel draft</h1>
-<p class="lead">Add 1–35 photos, write a title and caption, and send them to your TikTok inbox. Then open TikTok to edit, choose who can see it, and post.</p>
+<h1>Create a photo carousel</h1>
+<p class="lead">Add 1–35 photos, write a title and caption, then send them to your TikTok inbox as a draft or post them directly with the settings you choose.</p>
 <div class="card">
 <label for="files">1. Photos</label>
 <div class="drop" id="drop">Click to choose photos (JPEG, PNG or WebP). The first photo is the cover.</div>
