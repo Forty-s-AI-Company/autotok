@@ -687,6 +687,10 @@ class handler(BaseHTTPRequestHandler):
         res = tiktok_json("POST", "/v2/post/publish/content/init/", token, payload)
         publish_id = (res.get("data") or {}).get("publish_id")
         if not publish_id:
+            try:
+                delete_batch(batch)  # TikTok 沒收下，照片不會被抓，立刻刪掉
+            except Exception:  # noqa: BLE001 刪除失敗交給每日清理
+                pass
             err = res.get("error") or {}
             self._send_json(502, {"error": f"TikTok did not accept the draft: {err.get('message') or err.get('code') or 'unknown error'}"})
             return
