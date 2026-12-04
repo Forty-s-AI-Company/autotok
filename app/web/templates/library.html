@@ -14,6 +14,7 @@
   {% for name, n in counts.items() %}<a href="/library?status={{ name }}" class="segl" aria-pressed="{{ 'true' if status == name else 'false' }}">{{ name }} {{ n }}</a>{% endfor %}
 </div>
 {{ action_btn('重新排程過期貼文', '/library/reschedule-overdue', busy='排程中…', icon_name='i-refresh', confirm='把所有過了發文時間、還沒送出的可發布貼文，依舊到新的順序排進之後的空檔？', title='過期的可發布貼文會依序填進之後沒有貼文的時段，那些時段就不會再做新貼文') }}
+{{ action_btn('作廢過期貼文', '/library/discard-overdue', busy='處理中…', icon_name='i-x', confirm='把所有過了發文時間、還沒送出的貼文全部作廢？作廢後不會再發布。', title='過期內容可能已經過時，作廢後不發布、也不佔時段') }}
 {% endblock %}
 {% block content %}
 {% if not views %}
@@ -40,7 +41,7 @@
       {{ gallery(v.zh_thumbs, 'zh-' ~ zi) }}
       {{ gallery(v.target_thumbs, 'tg-' ~ zi, True) }}
     </div>
-    <div class="row-flex"><a class="btn" href="/studio?post={{ p.post_id }}">到製作頁審稿</a> {{ action_btn('匯出發布包', '/library/export', busy='匯出中…', icon_name='i-ext', vals={'post_id': p.post_id}, title='把圖片與貼文文字存到本機資料夾，不會對 TikTok 發出請求') }}{% if p.status.value == 'READY_TO_REVIEW' %} {{ action_btn('核准', '/library/approve', busy='處理中…', icon_name='i-check', vals={'post_id': p.post_id}, confirm='確定這篇內容沒問題、可以排入發布嗎？', title='審稿通過後才會排入發布；時段已過會自動順延到下一個空檔') }}{% endif %}{% if p.status.value == 'SENT_TO_INBOX' %} {{ action_btn('標記為已發布', '/library/mark-published', busy='處理中…', icon_name='i-check', vals={'post_id': p.post_id}, confirm='確定你已經在 TikTok App 按下發布了嗎？', title='你已在 TikTok App 按下發布後再按：狀態與 Notion 改為已發布，並刪除網站上的暫存圖片') }}{% endif %}</div>
+    <div class="row-flex"><a class="btn" href="/studio?post={{ p.post_id }}">到製作頁審稿</a> {{ action_btn('匯出發布包', '/library/export', busy='匯出中…', icon_name='i-ext', vals={'post_id': p.post_id}, title='把圖片與貼文文字存到本機資料夾，不會對 TikTok 發出請求') }}{% if p.status.value == 'READY_TO_REVIEW' %} {{ action_btn('核准', '/library/approve', busy='處理中…', icon_name='i-check', vals={'post_id': p.post_id}, confirm='確定這篇內容沒問題、可以排入發布嗎？', title='審稿通過後才會排入發布；時段已過會自動順延到下一個空檔') }}{% endif %}{% if p.status.value == 'SENT_TO_INBOX' %} {{ action_btn('標記為已發布', '/library/mark-published', busy='處理中…', icon_name='i-check', vals={'post_id': p.post_id}, confirm='確定你已經在 TikTok App 按下發布了嗎？', title='你已在 TikTok App 按下發布後再按：狀態與 Notion 改為已發布，並刪除網站上的暫存圖片') }}{% endif %}{% if p.status.value not in ('PUBLISHED', 'PUBLISHING', 'DISCARDED') %} {{ action_btn('作廢', '/library/discard', busy='處理中…', icon_name='i-x', vals={'post_id': p.post_id}, confirm='確定作廢這篇嗎？作廢後不會發布。' ~ ('收件匣裡的草稿請自己到 TikTok App 刪掉。' if p.status.value == 'SENT_TO_INBOX' else ''), title='不發布這篇，也不佔用時段') }}{% endif %}</div>
     {% if p.status.value == 'PUBLISHED' %}
     <form class="row-flex small" hx-post="/library/observe" hx-swap="none" style="flex-wrap:wrap;gap:8px">
       <input type="hidden" name="post_id" value="{{ p.post_id }}">

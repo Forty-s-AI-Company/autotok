@@ -317,3 +317,99 @@ def test_layout_picks_font_by_text_and_wraps_mixed_text() -> None:
     lines = wrap_text("在 7-Eleven、全家都能直接加值，最低 100 元。搭捷運、公車、YouBike 都能用。", _font(40, "cjk", bold=False), 806)
     assert all("YouBike"[:3] not in ln[-3:] or "YouBike" in ln for ln in lines)  # 英文字詞不被拆開
     assert "".join(lines).replace(" ", "") == "在7-Eleven、全家都能直接加值，最低100元。搭捷運、公車、YouBike都能用。"
+
+
+# --- 作廢 -----------------------------------------------------------------
+
+
+def test_discard_overdue_only_touches_past_unsent_posts(tmp_path: Path) -> None:
+    from datetime import UTC, datetime
+
+    from app.scheduler import discard_overdue
+
+    repo = PostStateRepository(tmp_path / "t.db")
+    old = _post(tmp_path, repo, PostStatus.READY)  # 2026-10-20 11:30
+    gone = discard_overdue(repo, "carry-vietnam-tw", datetime(2026, 10, 25, tzinfo=UTC))
+    assert gone == [old] and repo.get_post_status(old) == PostStatus.DISCARDED
+    assert discard_overdue(repo, "carry-vietnam-tw", datetime(2026, 10, 25, tzinfo=UTC)) == []
+    repo.update_status(old, PostStatus.READY)
+    assert discard_overdue(repo, "carry-vietnam-tw", datetime(2026, 10, 20, 4, tzinfo=UTC)) == []  # 還沒到發文時間
+
+
+def test_discard_inbox_draft_cleans_hosted_images_and_frees_slot(tmp_path: Path) -> None:
+    from app.publisher import discard_post
+    from app.scheduler import _occupied
+
+    class Host:
+        cleaned: list[str] = []
+
+        def cleanup(self, post_id: str) -> None:
+            self.cleaned.append(post_id)
+
+    repo = PostStateRepository(tmp_path / "t.db")
+    pid = _post(tmp_path, repo, PostStatus.SENT_TO_INBOX)
+    host = Host()
+    msg = discard_post(repo, AppSettings(SQLITE_DB_PATH=tmp_path / "t.db"), pid, image_host=host)  # type: ignore[arg-type]
+    assert "TikTok App" in msg and host.cleaned == [pid]
+    assert repo.get_post_status(pid) == PostStatus.DISCARDED
+    assert pid not in _occupied({p.post_id: p for p in repo.list_posts()}).values()
+    with pytest.raises(AutotokSystemError):
+        discard_post(repo, AppSettings(SQLITE_DB_PATH=tmp_path / "t.db"), pid, image_host=host)  # type: ignore[arg-type]
+
+
+def test_library_discard_routes(tmp_path: Path) -> None:
+    cfg = AppSettings(SQLITE_DB_PATH=tmp_path / "t.db", NOTION_TOKEN="")
+    app = create_app(tmp_path, cfg, allowed_hosts={"testserver"})
+    repo = app.state.repo
+    pid = _post(tmp_path, repo, PostStatus.READY)
+    client = TestClient(app)
+    client.headers.update({"X-AutoTok-Token": app.state.csrf_token})
+    page = client.get("/library")
+    assert "/library/discard" in page.text and "/library/discard-overdue" in page.text
+    client.post("/library/discard-overdue")
+    assert repo.get_post_status(pid) == PostStatus.DISCARDED
+    assert "已作廢" in client.get("/library").text
+
+
+# --- 發文時段演算法 ---------------------------------------------------------------
+
+
+def test_suggested_times_are_spread_and_match_topic() -> None:
+    from app.timing import MIN_GAP, suggest_slot_times
+
+    market = MarketProfile(template_id="vi-tw")
+    advice = suggest_slot_times(market)
+    assert len(advice) == 3
+    minutes = [int(a.suggested[:2]) * 60 + int(a.suggested[3:]) for a in advice]
+    assert all(b - a >= MIN_GAP for a, b in zip(minutes, minutes[1:], strict=False))
+    by_slot = {a.slot: int(a.suggested[:2]) for a in advice}
+    assert 11 <= by_slot[ContentSlot.NOON_1130] <= 13  # 生活實用 → 午休
+    assert by_slot[ContentSlot.MORNING_0700] >= 20  # 家庭與情緒 → 睡前
+
+
+def test_suggestion_respects_inactive_slots_and_apply() -> None:
+    from app.timing import apply_suggestion, suggest_slot_times
+
+    market = MarketProfile(template_id="vi-tw", active_slots=[ContentSlot.NOON_1130.value])
+    advice = suggest_slot_times(market)
+    assert [a.slot for a in advice] == [ContentSlot.NOON_1130]
+    apply_suggestion(market, advice)
+    assert market.time_for(ContentSlot.NOON_1130) == advice[0].suggested
+
+
+def test_real_views_shift_the_score_but_are_shrunk() -> None:
+    from app.models import CarouselPostPackage, PostPerformanceObservation
+    from app.timing import performance_lift
+
+    def pkg(pid: str, when: str) -> CarouselPostPackage:
+        return CarouselPostPackage.model_construct(post_id=pid, status=PostStatus.PUBLISHED, is_mock=False, scheduled_at_taipei=when)
+
+    posts = [pkg("a", "2026-11-01T12:00:00+08:00"), pkg("b", "2026-11-02T21:00:00+08:00"), pkg("c", "2026-11-03T21:00:00+08:00")]
+    obs = [
+        PostPerformanceObservation(observation_id=f"o{p.post_id}", post_id=p.post_id, observed_at="2026-11-05T00:00:00+00:00", window_hours=72, views=v, is_mock=False)
+        for p, v in zip(posts, (100, 400, 1000), strict=True)
+    ]
+    lift = performance_lift(posts, obs, "Asia/Taipei")
+    assert lift[20][0] > 1.0 > lift[12][0]
+    assert lift[12][0] >= 0.5  # 一篇就不會把時段打到谷底
+    assert performance_lift(posts[:1], obs[:1], "Asia/Taipei") == {}  # 少於 2 篇不算

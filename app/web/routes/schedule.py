@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from app.markets import SLOT_KINDS
 from app.scheduler import last_tick, next_action_text, plan, publish_mode
+from app.timing import apply_suggestion, suggest_slot_times
 from app.web.ui import templates, toast
 
 router = APIRouter()
@@ -25,8 +26,10 @@ def panel(request: Request) -> HTMLResponse:
     now = datetime.now(UTC)
     actions = plan(repo, cfg, now)
     rows = []
+    observations = repo.list_post_observations(include_mock=False)
     for acc in repo.list_accounts():
         market = repo.get_market_profile(acc.account_id)
+        advice = suggest_slot_times(market, repo.list_posts(account_id=acc.account_id), observations)
         binding = repo.get_tiktok_binding(acc.account_id)
         cap = str(binding["publish_capability"]) if binding else "export_only"
         recent = []
@@ -44,6 +47,8 @@ def panel(request: Request) -> HTMLResponse:
                 "mode": publish_mode(repo, acc.account_id, market),
                 "recent": recent[:5],
                 "slots": [(s.value, market.time_for(s), market.track_name(s), market.is_active(s)) for s in SLOT_KINDS],
+                "advice": advice,
+                "advice_differs": any(a.current != a.suggested for a in advice),
             }
         )
     tick = last_tick(repo)
@@ -51,6 +56,21 @@ def panel(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request, "_schedule_panel.html", {"request": request, "rows": rows, "tick": tick, "tz": tz, "review_modes": REVIEW_MODES}
     )
+
+
+@router.post("/schedule/apply-times")
+async def apply_times(request: Request) -> Response:
+    """把演算法建議的發文時間套用到每條開著的內容線。"""
+    repo = request.app.state.repo
+    form = await request.form()
+    account_id = str(form.get("account_id", ""))
+    if repo.get_account(account_id) is None:
+        return toast(Response(status_code=200), "找不到帳號", "err")
+    market = repo.get_market_profile(account_id)
+    advice = suggest_slot_times(market, repo.list_posts(account_id=account_id), repo.list_post_observations(include_mock=False))
+    repo.save_market_profile(account_id, apply_suggestion(market, advice))
+    text = "、".join(f"{a.track} {a.suggested}" for a in advice)
+    return toast(Response(status_code=200), f"已改成：{text}", events=["scheduleChanged"])
 
 
 @router.post("/schedule/save")

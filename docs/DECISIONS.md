@@ -81,9 +81,9 @@
 ## ADR-009：圖片託管改用 Vercel Blob（可選），git 託管加防呆
 
 - **日期**：2026-12-05
-- **狀態**：程式已完成，待使用者建立 Blob store 後切換
+- **狀態**：已採納（2026-12-05 建立 Blob store `autotok-media`（hkg1、public）並切換）
 - **背景**：git 託管把圖片永久留在公開 repo 的歷史，每篇部署兩次，而且會把本機未推送的 commit 一起推上線。
-- **決策**：新增 `VercelBlobImageHost`（`IMAGE_HOST_BLOB=true`）。TikTok 只接受已驗證網域，所以網址是 `https://studio.carry-digital-nomad.in.net/blob/<post_id>/slide_NN.jpg`，由 `api/index.py` 代理到 Blob（只允許這個檔名格式）。git 託管保留，但推送前檢查本機沒有其他未推送的 commit。
+- **決策**：新增 `VercelBlobImageHost`（`IMAGE_HOST_BLOB=true`）。TikTok 只接受已驗證網域，所以網址是 `https://autotok.carry-digital-nomad.in.net/blob/<post_id>/slide_NN.jpg`（沿用已實測過的子網域），由 `api/index.py` 代理到 Blob（只允許這個檔名格式）。git 託管保留，但推送前檢查本機沒有其他未推送的 commit。
 
 ## ADR-010：暫停 TikTok 正式版審核
 
@@ -104,3 +104,14 @@
 - **日期**：2026-12-05（補記）
 - **狀態**：已採納
 - **決策**：排程由 Windows 工作排程器每 10 分鐘執行 `scripts/windows/run_tick.ps1`。網站與 TikTok App 名稱為 Carry Studio，網域 `studio.carry-digital-nomad.in.net`。授權回呼由 Vercel（`api/index.py`）轉回本機 `127.0.0.1:31026`。
+
+## ADR-013：發文時段由演算法決定；過期貼文作廢
+
+- **日期**：2026-12-05
+- **狀態**：已採納
+- **背景**：原本固定 07:00／11:30／18:00，沒有依據；收件匣卡住期間累積 40 篇過期貼文，內容可能已經過時。
+- **決策**：
+  1. `app/timing.py`：受眾活躍曲線（在台越南受眾的作息推估）× 主題加權（家庭與情緒偏睡前、生活實用偏午休、成長偏下班後）× 實際觀看數換算的倍數（經驗貝氏收縮，每時段先假設 3 篇普通表現），看發文後 3 小時的加權活躍度，三篇至少間隔 2.5 小時。排程設定頁有「套用建議時段」，CLI `scheduler suggest-times --apply`。首次套用：生活與文化 12:00、創作與成長 18:30、家庭與情緒 21:00。
+  2. 新增 `PostStatus.DISCARDED`（已作廢）：不發布、不佔時段。內容庫有單篇「作廢」與「作廢過期貼文」，CLI `scheduler discard-overdue`。2026-12-05 作廢 3 篇收件匣草稿與 40 篇過期貼文。
+- **限制**：活躍曲線是經驗推估，不是量測資料；要在內容庫持續記錄觀看數，演算法才會越來越準。收件匣模式的實際公開時間是使用者在 App 按發布的時間。
+

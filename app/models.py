@@ -50,6 +50,7 @@ class PostStatus(StrEnum):
     FAILED = "FAILED"
     UNKNOWN = "UNKNOWN"
     BLOCKED_NEEDS_AUTH = "BLOCKED_NEEDS_AUTH"
+    DISCARDED = "DISCARDED"  # 使用者作廢：不發布、不佔時段
 
 
 class ContentSlot(StrEnum):

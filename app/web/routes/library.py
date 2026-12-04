@@ -12,8 +12,8 @@ from app.adapters import get_uploader_adapter
 from app.errors import AutotokSystemError
 from app.models import AnalyticsSourceTier, CarouselPostPackage, PostPerformanceObservation, PostStatus
 from app.pipeline import approve_post
-from app.publisher import mark_inbox_post_published
-from app.scheduler import reschedule_overdue
+from app.publisher import discard_post, mark_inbox_post_published
+from app.scheduler import discard_overdue, reschedule_overdue
 from app.web.ui import render, toast
 
 router = APIRouter()
@@ -32,6 +32,7 @@ STATUS_LABEL = {
     PostStatus.FAILED: ("發布失敗", "err"),
     PostStatus.UNKNOWN: ("狀態未知", "warn"),
     PostStatus.BLOCKED_NEEDS_AUTH: ("需要授權", "warn"),
+    PostStatus.DISCARDED: ("已作廢", ""),
 }
 
 
@@ -64,7 +65,7 @@ def library(request: Request, status: str = "") -> HTMLResponse:
     active = repo.get_active_account()
     artifacts_root = request.app.state.project_root / "artifacts"
     posts = repo.list_posts(account_id=active.account_id)
-    groups = {"待處理": {PostStatus.READY_TO_REVIEW, PostStatus.QUALITY_FAILED, PostStatus.DRAFT, PostStatus.RESEARCHED, PostStatus.GENERATING, PostStatus.UNKNOWN, PostStatus.BLOCKED_NEEDS_AUTH}, "可發布": {PostStatus.READY, PostStatus.SCHEDULED, PostStatus.PUBLISHING}, "已發布": {PostStatus.PUBLISHED, PostStatus.SENT_TO_INBOX}, "失敗": {PostStatus.FAILED}}
+    groups = {"待處理": {PostStatus.READY_TO_REVIEW, PostStatus.QUALITY_FAILED, PostStatus.DRAFT, PostStatus.RESEARCHED, PostStatus.GENERATING, PostStatus.UNKNOWN, PostStatus.BLOCKED_NEEDS_AUTH}, "可發布": {PostStatus.READY, PostStatus.SCHEDULED, PostStatus.PUBLISHING}, "已發布": {PostStatus.PUBLISHED, PostStatus.SENT_TO_INBOX}, "失敗": {PostStatus.FAILED}, "已作廢": {PostStatus.DISCARDED}}
     counts = {name: sum(1 for p in posts if p.status in members) for name, members in groups.items()}
     if status in groups:
         posts = [p for p in posts if p.status in groups[status]]
@@ -110,6 +111,29 @@ def reschedule(request: Request) -> Response:
         return toast(Response(status_code=200), "沒有過期的貼文需要重新排程")
     moved = sum(1 for r in results if "→" in r)
     return toast(Response(status_code=200), f"已重新排程 {moved} 篇" + (f"，{len(results) - moved} 篇找不到空檔" if moved < len(results) else ""), refresh=True)
+
+
+@router.post("/library/discard")
+def discard(request: Request, post_id: str = Form(...)) -> Response:
+    """作廢一篇：不發布、不佔時段。"""
+    repo = request.app.state.repo
+    active = repo.get_active_account()
+    if next((p for p in repo.list_posts(account_id=active.account_id) if p.post_id == post_id), None) is None:
+        return toast(Response(status_code=200), "找不到這篇貼文", "err")
+    try:
+        msg = discard_post(repo, request.app.state.settings, post_id)
+    except AutotokSystemError as exc:
+        return toast(Response(status_code=200), str(exc), "err")
+    return toast(Response(status_code=200), msg, refresh=True)
+
+
+@router.post("/library/discard-overdue")
+def discard_overdue_route(request: Request) -> Response:
+    """把過了發文時間還沒送出的貼文全部作廢。"""
+    repo = request.app.state.repo
+    active = repo.get_active_account()
+    ids = discard_overdue(repo, active.account_id)
+    return toast(Response(status_code=200), f"已作廢 {len(ids)} 篇過期貼文" if ids else "沒有過期的貼文", refresh=bool(ids))
 
 
 OBSERVE_WINDOWS = (24, 72, 168)

@@ -18,6 +18,13 @@
     <label class="row-flex muted" for="rv-{{ r.acc.account_id }}">審稿</label>
     <select id="rv-{{ r.acc.account_id }}" name="review_mode">{% for k, label in review_modes.items() %}<option value="{{ k }}"{% if r.market.review_mode == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
   </div>
+  {% if r.advice %}
+  <div class="row-flex small" style="margin-top:6px;flex-wrap:wrap">
+    <span class="muted" title="依受眾作息、主題特性與你記錄的實際觀看數計算；記錄的成效越多越準">演算法建議時段</span>
+    {% for a in r.advice %}<span title="{{ a.reason }}（分數 {{ a.score }}）">{{ a.suggested }} {{ a.track }}{% if a.samples %} <span class="muted">· {{ a.samples }} 篇實績</span>{% endif %}</span>{% endfor %}
+    {% if r.advice_differs %}<button class="btn sm" type="button" hx-post="/schedule/apply-times" hx-swap="none" data-busy="套用中…"><span class="bl">套用建議時段</span></button>{% else %}<span class="muted">（目前就是建議時段）</span>{% endif %}
+  </div>
+  {% endif %}
   {% if r.market.auto_enabled %}
   <div class="small" style="margin-top:6px">{% if r.next %}下一步：{{ r.next }}{% else %}沒有待辦{% endif %}{% if r.mode == 'export' %} · 發布時匯出發布包{% endif %}</div>
   {% endif %}

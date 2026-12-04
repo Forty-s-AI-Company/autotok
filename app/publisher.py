@@ -378,6 +378,31 @@ def mark_inbox_post_published(
     return "已標記為已發布"
 
 
+NOT_DISCARDABLE = {PostStatus.PUBLISHED, PostStatus.PUBLISHING, PostStatus.DISCARDED}
+
+
+def discard_post(
+    repo: PostStateRepository,
+    settings: AppSettings,
+    post_id: str,
+    *,
+    image_host: ImageHost | None = None,
+) -> str:
+    """作廢一篇貼文：不再發布、不佔時段。已傳到收件匣的草稿請使用者自己在 TikTok App 刪掉，這裡順便刪網站上的暫存圖片。"""
+    status = repo.get_post_status(post_id)
+    if status is None:
+        raise AutotokSystemError("找不到這篇貼文", code="POST_NOT_FOUND")
+    if status in NOT_DISCARDABLE:
+        raise AutotokSystemError("已發布、發布中或已作廢的貼文不能作廢", code="NOT_DISCARDABLE")
+    repo.update_status(post_id, PostStatus.DISCARDED, last_error="使用者作廢")
+    if status == PostStatus.SENT_TO_INBOX:
+        host = image_host or image_host_from_settings(settings)
+        if host is not None:
+            host.cleanup(post_id)
+        return "已作廢；收件匣裡的草稿請到 TikTok App 刪掉"
+    return "已作廢"
+
+
 def publish_post(
     repo: PostStateRepository,
     settings: AppSettings,

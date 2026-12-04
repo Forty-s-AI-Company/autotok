@@ -55,7 +55,7 @@ TikTok 另外限制收件匣每 24 小時最多 5 篇待處理草稿（`spam_ris
 ## 目前卡在哪
 
 1. **App 審核**：2026-11-27 第二次退件，理由是網站 favicon 與 App 圖示不一致、Website URL 只是 landing page。2026-11-28 已補上 favicon、改成完整首頁、補齊隱私權政策的保存與刪除說明和聯絡方式，尚未重新送審。最大風險是 App Review Guidelines 寫明「Apps must not be for private or personal use」，而本專案只發到自己的帳號（審核說明也寫 internal tool）；這點改網站修不掉。通過前走收件匣模式，不使用直接發布。
-2. **網域驗證與圖片託管**：已完成。根網域 `carry-digital-nomad.in.net` 已驗證，圖片網址前綴目前仍用舊子網域 `autotok.…/media`（已驗證、已實測）；改用新子網域 `studio.…` 尚未測試。
+2. **網域驗證與圖片託管**：已完成。根網域 `carry-digital-nomad.in.net` 已驗證，圖片網址前綴改為 `https://autotok.carry-digital-nomad.in.net/blob`（Vercel Blob 經網站代理，2026-12-05 起）。
 3. **回呼網址**：TikTok 不接受 `http://127.0.0.1`，改由 Vercel 授權頁（`api/index.py`）轉送到本機 `127.0.0.1:31026`。
 
 ## 圖片託管方案
@@ -65,7 +65,7 @@ TikTok 另外限制收件匣每 24 小時最多 5 篇待處理草稿（`spam_ris
 | 同步資料夾（已實作）：發布時複製到 `IMAGE_HOST_SYNC_DIR`，使用者負責把它發佈到驗證網域 | 不需金鑰、可測試、不綁特定服務 | 要自己讓該資料夾對外可讀，例如靜態站 repo 的工作目錄加上自動 push |
 | 同步資料夾＋自動 push（已實作、已實測）：`IMAGE_HOST_GIT_PUSH=true`，資料夾在靜態站 git repo 內時，發布前自動 commit、push，輪詢到圖片網址真的能開才通知 TikTok，發布完成後自動刪除並再推一次 | 全自動、不需額外帳號 | 每篇貼文在 repo 留下兩個 commit、觸發兩次部署；實測約 50 秒上線 |
 | 把圖片放進現有 Vercel 站台（`public/media/`）再部署 | 已有網域 | 每次發布都要 commit 與部署，repo 會累積圖片；部署延遲 |
-| Vercel Blob（已實作，`IMAGE_HOST_BLOB=true`）：上傳到 Blob，網址經網站 `/blob/<post_id>/slide_NN.jpg` 代理 | 不進 git、不會永久公開在 repo 歷史、不用每篇部署兩次 | 要在 Vercel 建 Blob store，並設定 `BLOB_READ_WRITE_TOKEN`（本機）與 `BLOB_PUBLIC_BASE_URL`（Vercel）；代理尚未用 TikTok 實測 |
+| Vercel Blob（**使用中**，`IMAGE_HOST_BLOB=true`）：上傳到 Blob，網址經網站 `/blob/<post_id>/slide_NN.jpg` 代理 | 不進 git、不會永久公開在 repo 歷史、不用每篇部署兩次 | 要在 Vercel 建 Blob store，並設定 `BLOB_READ_WRITE_TOKEN`（本機）與 `BLOB_PUBLIC_BASE_URL`（Vercel）；代理尚未用 TikTok 實測 |
 | 物件儲存（R2、S3）綁自訂子網域 | 乾淨、可設過期 | 要額外帳號與費用，要驗證子網域 |
 
 設定：`TIKTOK_VERIFIED_IMAGE_URL_PREFIX`（必須是 https）與 `IMAGE_HOST_SYNC_DIR`。兩者都有才算已設定。

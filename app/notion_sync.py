@@ -48,6 +48,7 @@ POST_STATUS_TO_NOTION_STATUS: dict[PostStatus, str] = {
     PostStatus.PUBLISHED: "已發布",
     PostStatus.SENT_TO_INBOX: "已排程",  # 還沒公開；Notion 沒有「收件匣」選項，沿用「已排程」
     PostStatus.FAILED: "發布失敗",
+    PostStatus.DISCARDED: "發布失敗",  # Notion 沒有「作廢」選項
     PostStatus.QUALITY_FAILED: "發布失敗",
     PostStatus.UNKNOWN: "已排程",
     PostStatus.BLOCKED_NEEDS_AUTH: "圖片完成",

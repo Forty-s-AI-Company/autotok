@@ -46,7 +46,7 @@ DONE_STATUSES = {"ok", "skipped", "missed"}
 RESCHEDULED = "rescheduled"  # sync_log 標記：貼文已順延，之前的發布紀錄不再算數
 POSTPONE_HORIZON_DAYS = 30  # 順延最多往後找幾天的空檔
 POSTPONE_MARGIN = timedelta(minutes=30)  # 順延的新時段至少要在多久之後
-UNUSABLE_STATUSES = {PostStatus.FAILED, PostStatus.QUALITY_FAILED}  # 這些貼文不佔時段
+UNUSABLE_STATUSES = {PostStatus.FAILED, PostStatus.QUALITY_FAILED, PostStatus.DISCARDED}  # 這些貼文不佔時段
 INBOX_WINDOW_DAYS = 7  # 收件匣草稿與已發布貼文，Notion 狀態最多追蹤幾天（使用者可能隔幾天才按發布）
 NOTION_STATUSES = (PostStatus.READY, PostStatus.READY_TO_REVIEW, PostStatus.SENT_TO_INBOX, PostStatus.PUBLISHED)
 
@@ -520,6 +520,22 @@ def _postpone(repo: PostStateRepository, a: Action, now_utc: datetime) -> str:
         return ""
     when = reschedule_post(repo, post, market, found[0], found[1], now_utc, "超過發文時間 2 小時還沒送出")
     return f"超過發文時間 2 小時還沒送出，已順延到 {when}"
+
+
+def discard_overdue(repo: PostStateRepository, account_id: str, now_utc: datetime | None = None) -> list[str]:
+    """把已經過了發文時間（含 2 小時寬限）、還沒送出的貼文全部作廢。回傳被作廢的 post_id。"""
+    now_utc = now_utc or datetime.now(UTC)
+    market = repo.get_market_profile(account_id)
+    tz = ZoneInfo(market.timezone)
+    done: list[str] = []
+    for p in repo.list_posts(account_id=account_id):
+        if p.status not in (PostStatus.READY, PostStatus.READY_TO_REVIEW) or p.is_mock:
+            continue
+        due = _at(date.fromisoformat(p.scheduled_at_taipei[:10]), market.time_for(p.slot), tz)
+        if due + PUBLISH_GRACE < now_utc.astimezone(tz):
+            repo.update_status(p.post_id, PostStatus.DISCARDED, last_error="過了發文時間，使用者作廢")
+            done.append(p.post_id)
+    return done
 
 
 def _pending_inbox_draft(repo: PostStateRepository, account_id: str, exclude_post_id: str, now_utc: datetime) -> str:

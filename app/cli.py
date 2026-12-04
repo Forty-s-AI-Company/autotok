@@ -251,10 +251,11 @@ def build_parser() -> argparse.ArgumentParser:
     # 9b. scheduler（由系統排程每 10 分鐘呼叫 tick）
     sched_parser = sub.add_parser("scheduler", help="自動排程：依各帳號當地時間執行到期的研究、製作、同步與發布")
     sched_parser.add_argument(
-        "action", choices=["tick", "reschedule-overdue"],
-        help="tick：執行一次到期的工作（冪等）；reschedule-overdue：把過期未發的可發布貼文排進之後的空檔",
+        "action", choices=["tick", "reschedule-overdue", "discard-overdue", "suggest-times"],
+        help="tick：執行一次到期的工作（冪等）；reschedule-overdue：把過期未發的可發布貼文排進之後的空檔；discard-overdue：把過期未發的貼文全部作廢；suggest-times：用演算法算每條內容線的最佳發文時間（加 --apply 套用）",
     )  # fmt: skip
     sched_parser.add_argument("--dry-run", action="store_true", help="只列出規劃，不執行也不寫入")
+    sched_parser.add_argument("--apply", action="store_true", help="suggest-times：把建議時間存進帳號設定")
     sched_parser.add_argument("--account", default=None, help="只處理指定帳號 ID")
 
     # 10. analytics-report (Phase 5)
@@ -573,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "scheduler":
             from datetime import UTC, datetime
 
-            from app.scheduler import format_plan, reschedule_overdue, tick
+            from app.scheduler import discard_overdue, format_plan, reschedule_overdue, tick
 
             now = datetime.now(UTC)
             if args.action == "reschedule-overdue":
@@ -581,6 +582,29 @@ def main(argv: list[str] | None = None) -> int:
                 ids = [args.account] if args.account else [a.account_id for a in repo.list_accounts()]
                 lines = [line for aid in ids for line in reschedule_overdue(repo, aid, now)]
                 print("\n".join(lines) or "沒有過期的貼文需要重新排程")
+                return 0
+            if args.action == "suggest-times":
+                from app.timing import apply_suggestion, suggest_slot_times
+
+                repo = PostStateRepository(settings.sqlite_db_path)
+                obs = repo.list_post_observations(include_mock=False)
+                for acc in repo.list_accounts():
+                    if args.account and acc.account_id != args.account:
+                        continue
+                    market = repo.get_market_profile(acc.account_id)
+                    advice = suggest_slot_times(market, repo.list_posts(account_id=acc.account_id), obs)
+                    print(f"{acc.handle}")
+                    for a in advice:
+                        print(f"  {a.track}：{a.current} → {a.suggested}（{a.reason}，分數 {a.score}）")
+                    if args.apply:
+                        repo.save_market_profile(acc.account_id, apply_suggestion(market, advice))
+                        print("  已套用")
+                return 0
+            if args.action == "discard-overdue":
+                repo = PostStateRepository(settings.sqlite_db_path)
+                ids = [args.account] if args.account else [a.account_id for a in repo.list_accounts()]
+                gone = [pid for aid in ids for pid in discard_overdue(repo, aid, now)]
+                print(f"已作廢 {len(gone)} 篇：" + "、".join(gone) if gone else "沒有過期的貼文")
                 return 0
             res = tick(
                 PostStateRepository(settings.sqlite_db_path), settings, Path.cwd(),
