@@ -1,10 +1,12 @@
 """用「真實截圖」組成 TikTok App Review 的端到端示範影片（1920x1080 MP4 / H.264）。
 
-每個畫面都是實際執行中的網站與操作台截圖，沒有任何畫出來的假畫面（TikTok 要求示範影片呈現真實的介面與流程）。
-只有標題卡、結尾卡，以及一張「真實 API 執行結果」的文字卡（內容逐字取自實際執行的輸出）是版面設計。
+每個畫面都是實際執行中的公開網站（studio.carry-digital-nomad.in.net）截圖，沒有任何畫出來的假畫面。
+只有標題卡、結尾卡是版面設計。
 
 用法：uv run python scripts/build_demo_video.py --shots <截圖資料夾> --out artifacts/carry_studio_demo.mp4
-截圖檔名：site_home / site_privacy / site_terms / c_studio / c2_tiktok / c2_library（皆為 1920x1080 PNG）
+截圖檔名：
+- 本機 Chrome 無介面模式 1920 寬：site_home / site_home_full / site_privacy / site_terms / studio_signed_out / tiktok_authorize（.png）
+- 登入後在瀏覽器擷取：studio_signed_in / studio_photos / studio_caption / studio_sent（.jpg）
 """
 
 from __future__ import annotations
@@ -104,85 +106,46 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--shots", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--publish-id", default="")
-    ap.add_argument("--run-time", default="")
     a = ap.parse_args()
     S, site = a.shots, "https://studio.carry-digital-nomad.in.net"
 
+    pane = (7, 0, 793, 442)  # 瀏覽器窗格截圖 800x442 → 裁成 16:9
     scenes: list[tuple[Image.Image, float]] = [
         (
             card(
                 "Carry Studio",
                 [
-                    "Internal creator workflow tool for our own TikTok account (@carry.vietnam.tw).",
+                    "A free web tool for TikTok creators: sign in with TikTok, add photos, write a title and caption, and send them to your own TikTok inbox as a photo carousel draft.",
                     f"Website: {site}",
-                    "TikTok products: Login Kit, Content Posting API (Upload to TikTok).",
-                    "Scopes: user.info.basic, video.upload.",
-                    "Everything below is recorded from the running application in the TikTok Sandbox.",
+                    "TikTok products: Login Kit, Content Posting API (Upload to TikTok). Scopes: user.info.basic, video.upload.",
+                    "Recorded from the live website in the TikTok Sandbox.",
                 ],
             ),
-            6,
+            7,
         ),
-        (shot_scene(S / "site_home.png", f"{site}/", "STEP 1", "Website. This is the Web URL registered in the app settings, on the same domain.", (560, 338, 1360, 788)), 4),
-        (shot_scene(S / "site_privacy.png", f"{site}/privacy", "STEP 1", "Privacy Policy (1/2): we process only the connected account's OAuth token and our own carousel images and captions.", (480, 40, 1440, 580)), 5),
-        (shot_scene(S / "site_privacy.png", f"{site}/privacy", "STEP 1", "Privacy Policy (2/2): images are hosted temporarily and deleted once the creator has published the post; we collect no data about other TikTok users.", (480, 540, 1440, 1080)), 6),
-        (shot_scene(S / "site_terms.png", f"{site}/terms", "STEP 1", "Terms of Service (1/2): the tool is used to prepare and preview multi-photo carousel posts for TikTok accounts.", (480, 40, 1440, 580)), 5),
-        (shot_scene(S / "site_terms.png", f"{site}/terms", "STEP 1", "Terms of Service (2/2): posts may be sent to the TikTok inbox as drafts; the creator decides in the TikTok app whether to publish.", (480, 540, 1440, 1080)), 6),
-        (
-            shot_scene(
-                S / "c_studio.png",
-                "http://127.0.0.1:31026/studio   (operator console, runs on our own computer)",
-                "STEP 2",
-                "Create and review. The operator prepares a carousel (1080x1350 images, caption, hashtags) and reviews the quality checks before anything is sent.",
-            ),
-            8,
-        ),
-        (
-            shot_scene(
-                S / "c2_tiktok.png",
-                "http://127.0.0.1:31026/settings   (operator console)",
-                "STEP 3",
-                "Login Kit. The creator connects the TikTok account with 'Authorize with TikTok' (Sandbox). The panel shows the authorized account, token expiry and our redirect URI.",
-            ),
-            8,
-        ),
-        (
-            shot_scene(
-                S / "c2_library.png",
-                "http://127.0.0.1:31026/library   (operator console)",
-                "STEP 4",
-                "Upload to TikTok. The Content Posting API (MEDIA_UPLOAD) sends the carousel to the creator's TikTok inbox as a draft. Status: sent to inbox, waiting for the creator to publish in the app.",
-            ),
-            9,
-        ),
-        (
-            log_scene(
-                "STEP 4",
-                "Output of a real upload run in the Sandbox. TikTok accepted the upload and reported the carousel as delivered to the creator's inbox.",
-                f"Real run output{(' - ' + a.run_time) if a.run_time else ''}",
-                [
-                    "mode = inbox   (Upload to TikTok, MEDIA_UPLOAD)",
-                    "POST /v2/post/publish/content/init/",
-                    "     media_type=PHOTO  post_mode=MEDIA_UPLOAD  source=PULL_FROM_URL  photos=6",
-                    f"-> publish_id: {a.publish_id or '(see run)'}",
-                    "poll /v2/post/publish/status/fetch/",
-                    "-> result: inbox - carousel delivered to the creator's TikTok inbox",
-                    "local status: SENT_TO_INBOX  (not published yet)",
-                ],
-            ),
-            9,
-        ),
+        (shot_scene(S / "site_home.png", f"{site}/", "STEP 1", "The public website (the Web URL in our app settings). Anyone can open Carry Studio from here."), 5),
+        (shot_scene(S / "site_home_full.png", f"{site}/#features", "STEP 1", "Features: sign in with TikTok, up to 35 photos, order and cover, title and caption, send to TikTok drafts.", (400, 770, 1520, 1400)), 6),
+        (shot_scene(S / "site_home_full.png", f"{site}/#how-it-works", "STEP 1", "How it works: sign in, add photos, write a title and caption, then review and post in the TikTok app.", (400, 1470, 1520, 2100)), 6),
+        (shot_scene(S / "site_home_full.png", f"{site}/#tiktok", "STEP 1", "TikTok integration: what each scope is used for, and what we never do (no public posting on the user's behalf).", (400, 2440, 1520, 3070)), 7),
+        (shot_scene(S / "site_privacy.png", f"{site}/privacy/", "STEP 1", "Privacy Policy: the token stays in the user's browser for one hour; photos are deleted once TikTok has received them.", (500, 100, 1420, 618)), 6),
+        (shot_scene(S / "site_terms.png", f"{site}/terms/", "STEP 1", "Terms of Service: users must own their content; Carry Studio only sends drafts and never posts publicly.", (500, 100, 1420, 618)), 6),
+        (shot_scene(S / "studio_signed_out.png", f"{site}/studio", "STEP 2", "Login Kit. The user clicks 'Continue with TikTok'. We request only user.info.basic and video.upload.", (440, 0, 1480, 585)), 6),
+        (shot_scene(S / "tiktok_authorize.png", "https://www.tiktok.com/v2/auth/authorize/?client_key=sbaw...&scope=user.info.basic,video.upload", "STEP 2", "TikTok's own sign-in and authorization page opens. The user signs in and authorizes Carry Studio."), 6),
+        (shot_scene(S / "studio_signed_in.jpg", f"{site}/studio", "STEP 3", "Signed in. user.info.basic shows the connected account's display name and profile photo (top right).", pane), 7),
+        (shot_scene(S / "studio_photos.jpg", f"{site}/studio", "STEP 4", "The user adds photos (here 6 photos), can reorder or remove them, and the first photo is the cover.", pane), 7),
+        (shot_scene(S / "studio_caption.jpg", f"{site}/studio", "STEP 4", "The user writes a title and caption, then clicks 'Send to my TikTok inbox'.", pane), 6),
+        (shot_scene(S / "studio_sent.jpg", f"{site}/studio", "STEP 5", "Content Posting API (video.upload, MEDIA_UPLOAD): TikTok reports SEND_TO_USER_INBOX. The draft is now in the user's TikTok inbox.", pane), 8),
         (
             card(
                 "In the TikTok app",
                 [
-                    "The draft appears in the creator's TikTok inbox.",
-                    "The creator reviews it, chooses the privacy setting, labels AI-generated content and taps Post.",
-                    "In this mode Carry Studio never publishes on its own.",
+                    "The carousel arrives in the user's TikTok inbox as a draft.",
+                    "The user edits it, chooses who can see it, and taps Post. Carry Studio never posts on its own.",
+                    "Uploaded photos are deleted as soon as TikTok has received them.",
                 ],
-                "All screens in this video are captured from the running application.",
+                "All screens in this video are captured from the live website.",
             ),
-            8,
+            7,
         ),
     ]
 
