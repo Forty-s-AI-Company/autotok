@@ -116,3 +116,13 @@
   2. 新增 `PostStatus.DISCARDED`（已作廢）：不發布、不佔時段。內容庫有單篇「作廢」與「作廢過期貼文」，CLI `scheduler discard-overdue`。2026-12-05 作廢 3 篇收件匣草稿與 40 篇過期貼文。
 - **限制**：活躍曲線是經驗推估，不是量測資料；要在內容庫持續記錄觀看數，演算法才會越來越準。收件匣模式的實際公開時間是使用者在 App 按發布的時間。
 
+## ADR-014：網站改為公開的網頁版工具（推翻 ADR-010 的「暫停審核」）
+
+- **日期**：2026-12-05
+- **狀態**：已採納
+- **背景**：TikTok 審核規範不接受「private or personal use」的 App。使用者決定讓 Carry Studio 給大眾註冊使用；只改說明而不改產品會是對 TikTok 不實陳述，所以先把網站做成真的能公開使用。
+- **決策**：`studio.carry-digital-nomad.in.net/studio` 是公開網頁版：任何人用 TikTok 登入（user.info.basic 顯示名稱與頭像）→ 上傳 1–35 張照片（瀏覽器端縮到 1080×1920 內的 JPEG）→ 標題與說明 → 送到自己的收件匣草稿（video.upload、MEDIA_UPLOAD、PULL_FROM_URL 經本站 `/blob/` 代理）。
+  - token 只放在瀏覽器 HttpOnly Cookie（1 小時），伺服器不存帳號資料；寫入類請求檢查 Origin。
+  - 照片暫存在 Blob `media/w-<隨機批次>/`，查到 TikTok 已收到就刪；每日 Vercel Cron（`/api/cron/cleanup`，`CRON_SECRET`）刪掉超過 24 小時的。本機排程的 `media/post-…` 不受影響。
+  - 首頁、隱私權政策、服務條款改寫為公開服務。本機自動排程（操作台）仍是團隊自用，不對外。
+- **限制**：正式版通過前只有 Sandbox 目標使用者能登入。

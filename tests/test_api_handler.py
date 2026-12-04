@@ -1,4 +1,4 @@
-"""Vercel 授權頁面程式（api/index.py）：只要求申請過的權限、只傳到收件匣草稿、轉址與錯誤頁。不碰真實 TikTok。"""
+"""Carry Studio 網頁版（api/index.py）：只要求申請過的權限、只傳到收件匣草稿、照片暫存與清除、Cookie 安全。不碰真實 TikTok 與 Blob。"""
 
 from __future__ import annotations
 
@@ -61,35 +61,114 @@ def test_login_requests_only_the_scopes_declared_in_production() -> None:
     assert "studio.carry-digital-nomad.in.net" in q["redirect_uri"][0] and "autotok" not in q["redirect_uri"][0]
 
 
-def test_publish_button_only_sends_a_draft_to_the_inbox() -> None:
-    """發布測試按鈕只能走 MEDIA_UPLOAD（傳到收件匣草稿），不得帶直接發布與公開隱私的欄位。"""
-    sent: dict[str, object] = {}
-
-    def fake_urlopen(req, timeout=0):  # noqa: ANN001, ANN202
-        sent["url"] = req.full_url
-        sent["body"] = json.loads(req.data.decode("utf-8"))
-        return FakeResponse(json.dumps({"data": {"publish_id": "p_inbox_x"}, "error": {"code": "ok"}}).encode())
-
-    with server() as port, mock.patch.object(handler_mod.urllib.request, "urlopen", fake_urlopen):
-        status, _, html = request(port, "POST", "/api/index.py?__path=publish", "x=1", {"Cookie": "cs_tt=act.abc"})
-    body = sent["body"]
-    assert status == 200 and sent["url"].endswith("/v2/post/publish/content/init/")  # type: ignore[union-attr]
-    assert body["post_mode"] == "MEDIA_UPLOAD" and body["media_type"] == "PHOTO"  # type: ignore[index]
-    assert "privacy_level" not in body["post_info"] and "PUBLIC_TO_EVERYONE" not in json.dumps(body)  # type: ignore[index,operator]
-    assert "收件匣" in html and "p_inbox_x" in html and "發布成功" not in html
+ORIGIN = {"Origin": "https://studio.carry-digital-nomad.in.net"}
+BATCH = "abcdefghijklmnopqrstuvwx"
+SIGNED = {"Cookie": f"cs_tt=act.abc; cs_batch={BATCH}", **ORIGIN}
 
 
-def test_publish_requires_a_token() -> None:
+@pytest.fixture
+def fake_blob(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
+    store: dict[str, bytes] = {}
+    monkeypatch.setattr(handler_mod, "blob_put", lambda path, data: store.__setitem__(path, data))
+    monkeypatch.setattr(
+        handler_mod, "blob_list",
+        lambda prefix: [{"pathname": k, "url": f"https://x.public.blob.vercel-storage.com/{k}", "uploadedAt": "2026-12-05T00:00:00Z"} for k in sorted(store) if k.startswith(prefix)],
+    )  # fmt: skip
+    monkeypatch.setattr(handler_mod, "blob_delete", lambda urls: [store.pop(u.split(".com/", 1)[1], None) for u in urls])
+    return store
+
+
+def test_publish_only_sends_the_users_photos_as_an_inbox_draft(fake_blob: dict[str, bytes], monkeypatch: pytest.MonkeyPatch) -> None:
+    """送出只能走 MEDIA_UPLOAD（收件匣草稿），照片網址一律經本站已驗證網域，不帶公開隱私欄位。"""
+    sent: list[tuple[str, dict]] = []
+
+    def fake_tiktok(method, path, token, payload=None):  # noqa: ANN001, ANN202
+        sent.append((path, payload or {}))
+        return {"data": {"publish_id": "p_inbox_x"}, "error": {"code": "ok"}}
+
+    monkeypatch.setattr(handler_mod, "tiktok_json", fake_tiktok)
     with server() as port:
-        status, _, _ = request(port, "POST", "/api/index.py?__path=publish", "")
-        forged, _, _ = request(port, "POST", "/api/index.py?__path=publish", "token=act.abc")  # 表單帶 token 不再被接受
-    assert status == 400 and forged == 400
+        for i in (2, 1):
+            status, _, _ = request(port, "POST", f"/api/index.py?__path=upload&i={i}", "", {**SIGNED})  # 空內容不是 JPEG
+            assert status == 400
+            conn = http.client.HTTPConnection("127.0.0.1", port)
+            conn.request("POST", f"/api/index.py?__path=upload&i={i}", body=b"\xff\xd8\xff\xe0JPEG" + bytes([i]), headers={**SIGNED, "Content-Type": "image/jpeg"})
+            assert conn.getresponse().status == 200
+        status, _, body = request(port, "POST", "/api/index.py?__path=publish", json.dumps({"title": "My trip", "description": "#taipei"}), {**SIGNED, "Content-Type": "application/json"})
+    assert status == 200 and json.loads(body)["publish_id"] == "p_inbox_x"
+    path, payload = sent[0]
+    assert path == "/v2/post/publish/content/init/"
+    assert payload["post_mode"] == "MEDIA_UPLOAD" and payload["media_type"] == "PHOTO"
+    assert "privacy_level" not in payload["post_info"] and "PUBLIC_TO_EVERYONE" not in json.dumps(payload)
+    assert payload["post_info"]["title"] == "My trip" and payload["post_info"]["description"] == "#taipei"
+    assert payload["source_info"]["photo_images"] == [
+        f"https://studio.carry-digital-nomad.in.net/blob/w-{BATCH}/slide_01.jpg",
+        f"https://studio.carry-digital-nomad.in.net/blob/w-{BATCH}/slide_02.jpg",
+    ]
 
 
-def test_publish_rejects_other_origins() -> None:
+def test_writes_require_sign_in_and_same_origin(fake_blob: dict[str, bytes]) -> None:
     with server() as port:
-        status, _, _ = request(port, "POST", "/api/index.py?__path=publish", "x=1", {"Cookie": "cs_tt=act.abc", "Origin": "https://evil.example"})
-    assert status == 403
+        no_origin, _, _ = request(port, "POST", "/api/index.py?__path=publish", "{}", {"Cookie": f"cs_tt=act.abc; cs_batch={BATCH}"})
+        evil, _, _ = request(port, "POST", "/api/index.py?__path=upload&i=1", "x", {"Cookie": f"cs_tt=act.abc; cs_batch={BATCH}", "Origin": "https://evil.example"})
+        no_token, _, _ = request(port, "POST", "/api/index.py?__path=batch", "{}", ORIGIN)
+        forged, _, _ = request(port, "POST", "/api/index.py?__path=publish", "token=act.abc", ORIGIN)  # 表單帶 token 不被接受
+        too_many, _, _ = request(port, "POST", "/api/index.py?__path=upload&i=36", "x", SIGNED)
+    assert (no_origin, evil, no_token, forged, too_many) == (403, 403, 401, 401, 400)
+    assert fake_blob == {}
+
+
+def test_new_batch_gets_a_random_folder_and_removes_the_old_one(fake_blob: dict[str, bytes]) -> None:
+    fake_blob[f"media/w-{BATCH}/slide_01.jpg"] = b"old"
+    with server() as port:
+        status, headers, _ = request(port, "POST", "/api/index.py?__path=batch", "{}", SIGNED)
+    cookie = headers["set-cookie"]
+    assert status == 200 and "cs_batch=" in cookie and BATCH not in cookie and "HttpOnly" in cookie
+    assert fake_blob == {}
+
+
+def test_status_deletes_photos_once_tiktok_has_them(fake_blob: dict[str, bytes], monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_blob[f"media/w-{BATCH}/slide_01.jpg"] = b"x"
+    fake_blob["media/post-2026-12-05-1800/slide_01.jpg"] = b"internal"  # 本機排程的圖片不能被刪
+    replies = iter([{"data": {"status": "PROCESSING_DOWNLOAD"}}, {"data": {"status": "SEND_TO_USER_INBOX"}}])
+    monkeypatch.setattr(handler_mod, "tiktok_json", lambda *a, **k: next(replies))
+    with server() as port:
+        _, _, first = request(port, "GET", "/api/index.py?__path=status&publish_id=p1", headers=SIGNED)
+        kept = dict(fake_blob)
+        _, _, second = request(port, "GET", "/api/index.py?__path=status&publish_id=p1", headers=SIGNED)
+    assert json.loads(first)["status"] == "PROCESSING_DOWNLOAD" and len(kept) == 2
+    assert json.loads(second)["status"] == "SEND_TO_USER_INBOX"
+    assert list(fake_blob) == ["media/post-2026-12-05-1800/slide_01.jpg"]
+
+
+def test_cron_cleanup_needs_the_secret_and_only_removes_old_web_photos(fake_blob: dict[str, bytes], monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime
+
+    monkeypatch.setattr(handler_mod, "CRON_SECRET", "cron-s")
+    monkeypatch.setattr(
+        handler_mod, "blob_list",
+        lambda prefix: [
+            {"pathname": "media/w-old/slide_01.jpg", "url": "u-old", "uploadedAt": "2026-12-03T00:00:00Z"},
+            {"pathname": "media/w-new/slide_01.jpg", "url": "u-new", "uploadedAt": "2026-12-05T00:00:00Z"},
+        ] if prefix == "media/w-" else [],
+    )  # fmt: skip
+    deleted: list[str] = []
+    monkeypatch.setattr(handler_mod, "blob_delete", lambda urls: deleted.extend(urls))
+    assert handler_mod.cleanup_stale(datetime(2026, 12, 5, 6, tzinfo=UTC)) == 1 and deleted == ["u-old"]
+    with server() as port:
+        denied, _, _ = request(port, "GET", "/api/index.py?__path=cron/cleanup")
+        ok, _, _ = request(port, "GET", "/api/index.py?__path=cron/cleanup", headers={"Authorization": "Bearer cron-s"})
+    assert denied == 404 and ok == 200
+
+
+def test_studio_page_shows_sign_in_or_the_uploader() -> None:
+    with server() as port:
+        _, _, signed_out = request(port, "GET", "/api/index.py?__path=studio")
+        _, _, signed_in = request(port, "GET", "/api/index.py?__path=studio", headers={"Cookie": "cs_tt=act.abc"})
+    assert "/api/auth/login" in signed_out and 'id="files"' not in signed_out
+    assert 'id="files"' in signed_in and "Sign out" in signed_in and "act.abc" not in signed_in
+    for page_html in (signed_out, signed_in):
+        assert "/privacy/" in page_html and "/terms/" in page_html and "/favicon.ico" in page_html
 
 
 def test_login_sets_random_state_cookie_and_callback_checks_it() -> None:
@@ -138,20 +217,26 @@ def test_callback_relay_goes_to_the_local_console(path: str) -> None:
     assert status == 302 and headers["location"] == "http://127.0.0.1:31026/tiktok/oauth/callback?code=a&state=b"
 
 
-def test_authorised_page_never_shows_the_full_access_token() -> None:
-    """授權成功頁只顯示 token 前幾碼；完整 token 只放在 HttpOnly、SameSite=Strict 的 Cookie，不出現在網頁裡。"""
+def test_callback_keeps_the_token_out_of_the_page_and_opens_the_studio() -> None:
+    """完整 token 只放在 HttpOnly Cookie，不出現在網頁或網址；授權完成後轉到 /studio。"""
     token = "act.ABCDEFGHIJKLMNOP1234567890"
 
     def fake_urlopen(req, timeout=0):  # noqa: ANN001, ANN202
         return FakeResponse(json.dumps({"access_token": token, "open_id": "oid", "expires_in": 86400}).encode())
 
-    with mock.patch.dict("os.environ", {"TIKTOK_CLIENT_SECRET": "s"}), mock.patch.object(handler_mod, "CLIENT_SECRET", "s"):
+    with mock.patch.object(handler_mod, "CLIENT_SECRET", "s"):
         with server() as port, mock.patch.object(handler_mod.urllib.request, "urlopen", fake_urlopen):
             status, headers, html = request(
                 port, "GET", "/api/index.py?__path=auth/callback&code=good&state=st8", headers={"Cookie": "cs_oauth_state=st8"}
             )
-    assert status == 200 and "授權成功" in html
-    box = html.split('class="token-box">', 1)[1].split("</div>", 1)[0]
-    assert box.startswith("act.AB") and "已隱藏" in box
-    assert token not in html  # 完整 token 不在網頁裡
-    assert f"cs_tt={token}" in headers["set-cookie"] and "SameSite=Strict" in headers["set-cookie"]
+    assert status == 302 and headers["location"] == "/studio"
+    assert token not in html and token not in headers["location"]
+    cookie = headers["set-cookie"]
+    assert f"cs_tt={token}" in cookie and "HttpOnly" in cookie and "Secure" in cookie and "Max-Age=3600" in cookie
+
+
+def test_logout_clears_cookies() -> None:
+    with server() as port:
+        status, headers, _ = request_raw(port, "/api/index.py?__path=auth/logout")
+    cookies = [v for k, v in headers if k.lower() == "set-cookie"]
+    assert status == 302 and any(c.startswith("cs_tt=;") and "Max-Age=0" in c for c in cookies)

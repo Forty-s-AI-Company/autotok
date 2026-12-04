@@ -58,42 +58,46 @@
   <div class="container">
     <a href="/" class="back"><img src="/logo.png" alt="Carry Studio logo" width="28" height="28" style="vertical-align:middle;border-radius:7px;margin-right:8px">← Back to Carry Studio</a>
     <h1>Privacy Policy for Carry Studio</h1>
-    <p><strong>Effective Date:</strong> October 20, 2026 &nbsp;·&nbsp; <strong>Last updated:</strong> November 28, 2026</p>
+    <p><strong>Effective Date:</strong> October 20, 2026 &nbsp;·&nbsp; <strong>Last updated:</strong> December 5, 2026</p>
+    <p>Carry Studio is a free web tool that lets TikTok creators send their own photos to their TikTok inbox as a photo carousel draft. This policy explains what we process when you use it at <code>studio.carry-digital-nomad.in.net</code>.</p>
 
     <h2>1. Information We Collect</h2>
-    <p>Carry Studio is an internal creator workflow tool. We only process:</p>
     <ul>
-      <li>The TikTok account identifier (open ID) and OAuth 2.0 access and refresh tokens returned when the creator signs in with TikTok (scopes <code>user.info.basic</code> and <code>video.upload</code>).</li>
-      <li>Carousel media files (1080x1350 JPEG images) and localized text captions for posting purposes.</li>
+      <li><strong>TikTok sign-in data.</strong> When you sign in with TikTok we receive an OAuth access token and, through the <code>user.info.basic</code> scope, your open ID, display name and profile photo URL. We use the display name and photo only to show you which account you are signed in with.</li>
+      <li><strong>Photos and text you provide.</strong> The photos you choose (converted to JPEG in your browser) and the title and caption you write for the draft.</li>
+      <li>We do not collect your TikTok password, email, phone number, followers, messages, videos or any data about other TikTok users.</li>
     </ul>
 
     <h2>2. How Information is Used</h2>
     <ul>
-      <li>Authenticate and communicate securely with the TikTok Developer Platform on your behalf.</li>
-      <li>Upload finished carousel photos to the connected TikTok account's inbox as drafts. The creator reviews, edits and posts each draft in the TikTok app; Carry Studio does not post publicly on its own.</li>
-      <li>We do not use TikTok data for advertising, profiling, or any purpose other than sending drafts the creator asked for.</li>
+      <li>To sign you in and send your photos, title and caption to your own TikTok inbox as a draft through the Content Posting API (<code>video.upload</code>), only when you click “Send to my TikTok inbox”.</li>
+      <li>Carry Studio never posts publicly on your behalf. You review, edit and post the draft in the TikTok app.</li>
+      <li>We do not use your data for advertising, profiling, analytics or training, and we never sell or rent it.</li>
     </ul>
 
-    <h2>3. Data Storage & Security</h2>
+    <h2>3. Storage &amp; Security</h2>
     <ul>
-      <li>All sensitive tokens and credentials are encrypted or stored locally within the user's controlled private environment.</li>
-      <li>To let TikTok retrieve a carousel, its images are placed temporarily in this site's media folder and are deleted once the creator has published the post in the TikTok app (or by the operator if the draft is discarded).</li>
-      <li>We do not collect, store or process any data about other TikTok users, viewers or followers.</li>
-      <li>We never sell, rent, or transmit personal credentials to unauthorized third parties.</li>
+      <li>Your TikTok access token is kept only in a secure, HttpOnly cookie in your browser for up to one hour. It is not stored in our database or logs.</li>
+      <li>Your photos are stored temporarily in our cloud storage (Vercel Blob) under a random, unguessable folder name, so that TikTok can download them from our verified domain.</li>
+      <li>All traffic uses HTTPS. Requests that change data are only accepted from our own website.</li>
     </ul>
 
     <h2>4. Data Retention &amp; Deletion</h2>
     <ul>
-      <li>Access tokens are kept only while the TikTok account stays connected. They are deleted when the creator disconnects the account in Carry Studio. If access is revoked in TikTok instead, the stored token stops working immediately and is deleted on request.</li>
-      <li>You can revoke access at any time in the TikTok app: Settings and privacy → Security &amp; permissions → Apps and permissions → remove Carry Studio.</li>
-      <li>To ask us to delete any data we hold about you, contact us as described below. We delete it within 30 days.</li>
+      <li>Photos are deleted as soon as TikTok has received them. Photos that were never sent, or whose status was not checked, are deleted automatically within 24 hours.</li>
+      <li>Your sign-in ends after one hour or when you click “Sign out”, which deletes the cookies from your browser.</li>
+      <li>You can revoke Carry Studio's access at any time in the TikTok app: Settings and privacy → Security &amp; permissions → Apps and permissions → remove Carry Studio.</li>
+      <li>Because we do not keep account data after your session, there is usually nothing left to delete. If you have any request, contact us as described below and we will act on it within 30 days.</li>
     </ul>
 
     <h2>5. Third-Party Services</h2>
-    <p>Carry Studio connects to TikTok via the official TikTok Developer Platform. For information on how TikTok processes your data, please refer to TikTok's official Privacy Policy.</p>
+    <p>Carry Studio uses the official TikTok Developer Platform (Login Kit and Content Posting API) and Vercel for hosting and temporary photo storage. TikTok processes the drafts you send under <a href="https://www.tiktok.com/legal/privacy-policy" rel="noopener">TikTok's Privacy Policy</a>.</p>
 
-    <h2>6. Contact Us</h2>
-    <p>For privacy questions or data deletion requests, send a direct message to <a href="https://www.tiktok.com/@carry.vietnam.tw" rel="noopener">@carry.vietnam.tw on TikTok</a>. We reply within 7 days.</p>
+    <h2>6. Children</h2>
+    <p>Carry Studio is not intended for anyone under the minimum age required to use TikTok in their country.</p>
+
+    <h2>7. Contact Us</h2>
+    <p>For privacy questions or requests, send a direct message to <a href="https://www.tiktok.com/@carry.vietnam.tw" rel="noopener">@carry.vietnam.tw on TikTok</a>. We reply within 7 days.</p>
   </div>
 </body>
 </html>
