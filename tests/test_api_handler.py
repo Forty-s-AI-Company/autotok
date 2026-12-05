@@ -303,5 +303,21 @@ def test_studio_page_has_the_direct_post_disclosures() -> None:
     with server() as port:
         _, _, html = request(port, "GET", "/api/index.py?__path=studio", headers={"Cookie": "cs_tt=act.abc"})
     for text in ("Post directly to TikTok", "Who can see this post", "Select who can see this post", "Allow comments",
-                 "Disclose commercial content", "Your brand", "Branded content", "Music Usage Confirmation", "Paid partnership"):
+                 "Disclose post content", "Your brand", "Branded content", "Music Usage Confirmation", "Paid partnership",
+                 "Promotional content", "Branded content visibility cannot be set to private.",
+                 "You need to indicate if your content promotes yourself, a third party, or both.", "Branded Content Policy"):
         assert text in html, text
+
+
+def test_creator_stops_when_tiktok_says_cannot_post(monkeypatch) -> None:
+    monkeypatch.setattr(handler_mod, "tiktok_json", lambda *a, **k: {"data": {}, "error": {"code": "spam_risk_too_many_posts", "message": "x"}})
+    with server() as port:
+        status, _, body = request(port, "GET", "/api/index.py?__path=creator", headers={"Cookie": "cs_tt=act.abc"})
+    assert status == 403
+    data = json.loads(body)
+    assert data["can_post"] is False and "try again later" in data["error"]
+
+
+def test_tiktok_error_text_is_friendly() -> None:
+    assert "private TikTok accounts" in handler_mod.tiktok_error_text({"code": "unaudited_client_can_only_post_to_private_accounts"}, "x")
+    assert handler_mod.tiktok_error_text({"code": "weird", "message": "boom"}, "TikTok did not accept the post") == "TikTok did not accept the post: boom"

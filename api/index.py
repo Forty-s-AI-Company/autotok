@@ -198,6 +198,27 @@ def creator_info(token: str) -> dict:
     return (tiktok_json("POST", "/v2/post/publish/creator_info/query/", token, {}).get("data") or {})
 
 
+# TikTok 錯誤碼 → 給使用者看的說明（Content Sharing Guidelines：不能發文時要停下並請使用者稍後再試）
+CANNOT_POST_CODES = {"spam_risk_too_many_posts", "spam_risk_user_banned_from_posting", "reached_active_user_cap", "spam_risk_too_many_pending_share"}
+TIKTOK_ERROR_TEXT = {
+    "spam_risk_too_many_posts": "You have reached TikTok's posting limit for today. Please try again later.",
+    "spam_risk_too_many_pending_share": "You already have several drafts waiting in your TikTok inbox. Post or delete them, then try again later.",
+    "spam_risk_user_banned_from_posting": "TikTok is not allowing this account to post right now. Please try again later.",
+    "reached_active_user_cap": "Carry Studio has reached TikTok's daily limit of creators. Please try again later.",
+    "unaudited_client_can_only_post_to_private_accounts": "Until Carry Studio is approved by TikTok, direct posts only work for private TikTok accounts.",
+    "privacy_level_option_mismatch": "This privacy option is not available for your account. Please choose another one.",
+    "url_ownership_unverified": "TikTok could not verify where the photos are stored. Please try again.",
+    "access_token_invalid": "Your session has expired. Please sign in again.",
+    "scope_not_authorized": "Please sign in again and allow all permissions Carry Studio asks for.",
+    "rate_limit_exceeded": "Too many requests. Please wait a minute and try again.",
+}
+
+
+def tiktok_error_text(err: dict, fallback: str) -> str:
+    code = str(err.get("code") or "")
+    return TIKTOK_ERROR_TEXT.get(code) or f"{fallback}: {err.get('message') or code or 'unknown error'}"
+
+
 VIDEO_FIELDS = "id,title,video_description,create_time,cover_image_url,share_url,view_count,like_count,comment_count,share_count"
 
 
@@ -297,12 +318,14 @@ STUDIO = """<main><div class="wrap">
 <select id="privacy"><option value="">Select who can see this post</option></select>
 <label class="chk"><input type="checkbox" id="allow_comment"> Allow comments</label>
 <label class="chk"><input type="checkbox" id="auto_music"> Add recommended music</label>
-<label class="chk"><input type="checkbox" id="disclose"> Disclose commercial content <span class="hint">— turn on if this post promotes a brand, product or service</span></label>
+<label class="chk"><input type="checkbox" id="disclose"> Disclose post content <span class="hint">— turn on to disclose that this post promotes goods or services in exchange for something of value. Your post could promote yourself, a third party, or both.</span></label>
 <div id="discloseOpts" hidden style="padding-left:24px">
-<label class="chk"><input type="checkbox" id="brand_organic"> Your brand <span class="hint">— you are promoting yourself or your own business. Labeled “Promotional content”.</span></label>
-<label class="chk"><input type="checkbox" id="brand_content"> Branded content <span class="hint">— you are promoting another brand or a third party. Labeled “Paid partnership”.</span></label>
-<p class="hint" id="discloseHint"></p>
+<label class="chk"><input type="checkbox" id="brand_organic"> Your brand <span class="hint">— you are promoting yourself or your own business.</span></label>
+<label class="chk"><input type="checkbox" id="brand_content"> Branded content <span class="hint">— you are promoting another brand or a third party.</span></label>
+<p class="hint" id="labelNote"></p>
+<p class="hint" id="discloseHint" style="color:var(--gold)"></p>
 </div>
+<p class="hint" id="privacyHint" style="color:var(--gold)"></p>
 <p class="hint" id="consent">By posting, you agree to TikTok's <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener">Music Usage Confirmation</a>.</p>
 </div>
 <button class="btn btn-primary" id="send" disabled style="margin-top:12px">Send to my TikTok inbox</button>
@@ -326,12 +349,21 @@ let creator=null;const PL={PUBLIC_TO_EVERYONE:'Everyone',MUTUAL_FOLLOW_FRIENDS:'
 const mode=()=>document.querySelector('input[name=mode]:checked').value;
 function refresh(){const d=mode()==='direct';$('#direct').hidden=!d;$('#send').textContent=d?'Post to TikTok':'Send to my TikTok inbox';
  const disc=$('#disclose').checked;$('#discloseOpts').hidden=!disc;const bc=disc&&$('#brand_content').checked,bo=disc&&$('#brand_organic').checked;
- const so=[...$('#privacy').options].find(o=>o.value==='SELF_ONLY');if(so){so.disabled=bc;if(bc&&$('#privacy').value==='SELF_ONLY')$('#privacy').value='';}
- $('#discloseHint').textContent=disc&&!bc&&!bo?'Choose at least one option.':bc?'Branded content can\\'t be private.':'';
+ const so=[...$('#privacy').options].find(o=>o.value==='SELF_ONLY');let ph='';
+ if(so){so.disabled=bc;so.title=bc?'Branded content visibility cannot be set to private.':'';so.textContent=bc?'Only me (not available for branded content)':'Only me';
+  if(bc&&$('#privacy').value==='SELF_ONLY'){$('#privacy').value='';ph='Branded content visibility cannot be set to private. Please choose who can see this post again.';}else if(bc)ph='Branded content visibility cannot be set to private.';}
+ $('#privacy').title=bc?'Branded content visibility cannot be set to private.':'';$('#privacyHint').textContent=d?ph:'';
+ $('#labelNote').textContent=bc?'Your photo/video will be labeled as \\u201cPaid partnership\\u201d.':bo?'Your photo/video will be labeled as \\u201cPromotional content\\u201d.':'';
+ const need='You need to indicate if your content promotes yourself, a third party, or both.';
+ $('#discloseHint').textContent=disc&&!bc&&!bo?need:'';$('#send').title=d&&disc&&!bc&&!bo?need:'';
  $('#consent').innerHTML='By posting, you agree to TikTok\\'s '+(bc?'<a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noopener">Branded Content Policy</a> and ':'')+'<a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener">Music Usage Confirmation</a>.';
  let ok=photos.length>0;if(d)ok=ok&&!!creator&&!!$('#privacy').value&&!(disc&&!bc&&!bo);$('#send').disabled=!ok;}
-document.querySelectorAll('input[name=mode],#disclose,#brand_content,#brand_organic,#privacy').forEach(e=>e.addEventListener('change',()=>{if(mode()==='direct'&&!creator)loadCreator();refresh();}));
-async function loadCreator(){const r=await fetch('/api/creator',{credentials:'same-origin'});const j=await r.json();if(!r.ok){$('#poster').textContent=j.error||'Could not load your TikTok account.';return;}
+document.querySelectorAll('input[name=mode]').forEach(e=>e.addEventListener('change',()=>{if(mode()==='direct')loadCreator();refresh();}));
+document.querySelectorAll('#disclose,#brand_content,#brand_organic,#privacy').forEach(e=>e.addEventListener('change',refresh));
+let loading=false;
+async function loadCreator(){if(loading)return;loading=true;creator=null;$('#poster').textContent='Loading your TikTok account…';
+ let r,j={};try{r=await fetch('/api/creator',{credentials:'same-origin'});j=await r.json();}catch(e){}loading=false;
+ if(!r||!r.ok){$('#poster').textContent=j.error||'Could not load your TikTok account. Please try again later.';refresh();return;}
  creator=j;const p=$('#poster');p.innerHTML='';if(j.avatar_url){const i=document.createElement('img');i.src=j.avatar_url;p.appendChild(i);}const s=document.createElement('span');s.textContent='Posting to '+(j.nickname||'')+(j.username?' (@'+j.username+')':'');p.appendChild(s);
  const sel=$('#privacy');sel.length=1;(j.privacy_level_options||[]).forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=PL[v]||v;sel.appendChild(o);});
  const c=$('#allow_comment');c.disabled=!!j.comment_disabled;if(j.comment_disabled){c.checked=false;c.parentElement.title='Comments are turned off in your TikTok settings';}refresh();}
@@ -500,9 +532,16 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(401, {"error": "Your session has expired. Please sign in again."})
                 return
             if route == "creator":
-                info = creator_info(token)
+                # 每次打開發文畫面都重新查一次（規範：顯示最新的帳號與可用選項）
+                res = tiktok_json("POST", "/v2/post/publish/creator_info/query/", token, {})
+                err = res.get("error") or {}
+                if err.get("code") in CANNOT_POST_CODES:
+                    self._send_json(403, {"error": tiktok_error_text(err, "You can't post right now"), "can_post": False})
+                    return
+                info = res.get("data") or {}
                 if not info.get("privacy_level_options"):
-                    self._send_json(502, {"error": "TikTok did not return your posting options. Please sign in again."})
+                    msg = tiktok_error_text(err, "TikTok did not return your posting options") if err.get("code") not in (None, "", "ok") else "TikTok did not return your posting options. Please sign in again."
+                    self._send_json(502, {"error": msg})
                     return
                 self._send_json(
                     200,
@@ -692,6 +731,7 @@ class handler(BaseHTTPRequestHandler):
             except Exception:  # noqa: BLE001 刪除失敗交給每日清理
                 pass
             err = res.get("error") or {}
-            self._send_json(502, {"error": f"TikTok did not accept the draft: {err.get('message') or err.get('code') or 'unknown error'}"})
+            what = "TikTok did not accept the post" if data.get("mode") == "direct" else "TikTok did not accept the draft"
+            self._send_json(502, {"error": tiktok_error_text(err, what), "code": err.get("code", "")})
             return
         self._send_json(200, {"publish_id": publish_id, "photos": len(urls)})
