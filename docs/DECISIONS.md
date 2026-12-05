@@ -147,4 +147,5 @@
   - 網站「My posts」：帳號統計與自己公開貼文的觀看、讚、留言、分享（不保存）。
   - 本機 `app/metrics.py`：每日研究時抓成效，依發文 24h／3 天／7 天寫入成效紀錄；收件匣草稿卡住時每 30 分鐘查一次，已在 TikTok 公開就自動標記已發布。設定頁加「重新授權」。
 - **限制**：審核前 TikTok 只允許直接發布到「私人帳號」（`unaudited_client_can_only_post_to_private_accounts`）；使用者不願把主帳號改私人，所以示範影片只呈現直接發布畫面與草稿上傳成功，並在送審說明註明。退件風險較高；之後若有私人測試帳號可補拍。
+- **補拍（同日）**：使用者另開私人測試帳號 `carrytw.indonesia` 加入 Sandbox 目標使用者。網站實際直接發布成功（PUBLISH_COMPLETE，只有自己可見），示範影片 v4 全程用這個帳號錄（直接發布、收件匣草稿、My posts）。另依 Content Sharing Guidelines 補齊：揭露標示文字（Promotional content／Paid partnership）、未選揭露類型時的提示、品牌合作時「Only me」停用與提示、creator_info 回報無法發文時停下、錯誤碼改成易懂說明；封面圖載入失敗（私人帳號的封面 TikTok 回 403）改顯示替代框。撤回後以 v4 重新送審。
 - **通過後要做**：`.env` 設 `TIKTOK_POST_MODE=direct`、`TIKTOK_APP_AUDITED=true`，排程設定開「自動發布」，操作台重新授權一次（拿到 `video.publish`）。
