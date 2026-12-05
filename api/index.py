@@ -266,7 +266,7 @@ footer{{border-top:1px solid var(--line);padding:26px 0;color:var(--muted);font-
 .chk{{display:block;font-weight:400;margin:10px 0 0}}select{{width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:10px 12px;font:inherit}}
 .poster{{display:flex;align-items:center;gap:10px;margin-top:14px;color:var(--muted)}}.poster img{{width:36px;height:36px;border-radius:50%}}
 .stats{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}}.stats div{{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:12px}}.stats b{{display:block;font-size:22px}}
-table{{width:100%;border-collapse:collapse;font-size:14px}}th,td{{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}}td img{{width:48px;height:60px;object-fit:cover;border-radius:6px}}
+table{{width:100%;border-collapse:collapse;font-size:14px}}th,td{{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}}td img,.ph{{width:48px;height:60px;object-fit:cover;border-radius:6px}}.ph{{display:flex;align-items:center;justify-content:center;background:var(--bg2);border:1px solid var(--line);color:var(--muted);font-size:11px}}
 @media (max-width:640px){{.stats{{grid-template-columns:repeat(2,1fr)}}}}
 </style></head><body>
 <header><div class="wrap nav"><a class="brand" href="/"><img src="/logo.png" alt="Carry Studio logo" width="36" height="36">Carry Studio</a>{who}</div></header>
@@ -304,7 +304,7 @@ STUDIO = """<main><div class="wrap">
 <p class="hint"><span id="tcount">0</span>/90</p>
 <label for="desc" style="margin-top:14px">Caption</label>
 <textarea id="desc" maxlength="4000" placeholder="Caption and hashtags"></textarea>
-<p class="hint"><span id="dcount">0</span>/4000 · You can still edit the title and caption in TikTok before posting.</p>
+<p class="hint"><span id="dcount">0</span>/4000 · <span id="editNote">You can still edit the title and caption in TikTok before posting.</span></p>
 </div>
 <div class="card">
 <label>3. How do you want to share it?</label>
@@ -347,7 +347,7 @@ function prog(x){$('#bar').hidden=false;$('#bar i').style.width=Math.round(x*100
 async function post(url,body,type){const r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':type||'application/json'},body});let j={};try{j=await r.json();}catch(e){}if(!r.ok)throw new Error(j.error||('Request failed ('+r.status+')'));return j;}
 let creator=null;const PL={PUBLIC_TO_EVERYONE:'Everyone',MUTUAL_FOLLOW_FRIENDS:'Friends',FOLLOWER_OF_CREATOR:'Followers',SELF_ONLY:'Only me'};
 const mode=()=>document.querySelector('input[name=mode]:checked').value;
-function refresh(){const d=mode()==='direct';$('#direct').hidden=!d;$('#send').textContent=d?'Post to TikTok':'Send to my TikTok inbox';
+function refresh(){const d=mode()==='direct';$('#direct').hidden=!d;$('#editNote').textContent=d?'Your post will be published with exactly this title and caption.':'You can still edit the title and caption in TikTok before posting.';$('#send').textContent=d?'Post to TikTok':'Send to my TikTok inbox';
  const disc=$('#disclose').checked;$('#discloseOpts').hidden=!disc;const bc=disc&&$('#brand_content').checked,bo=disc&&$('#brand_organic').checked;
  const so=[...$('#privacy').options].find(o=>o.value==='SELF_ONLY');let ph='';
  if(so){so.disabled=bc;so.title=bc?'Branded content visibility cannot be set to private.':'';so.textContent=bc?'Only me (not available for branded content)':'Only me';
@@ -376,7 +376,7 @@ $('#send').onclick=async()=>{const btn=$('#send');btn.disabled=true;const direct
  if(direct){Object.assign(body,{privacy_level:$('#privacy').value,allow_comment:$('#allow_comment').checked,auto_add_music:$('#auto_music').checked,brand_content_toggle:$('#disclose').checked&&$('#brand_content').checked,brand_organic_toggle:$('#disclose').checked&&$('#brand_organic').checked});}
  const res=await post('/api/publish',JSON.stringify(body));prog((photos.length+1)/(photos.length+2));
  for(let t=0;t<40;t++){await new Promise(r=>setTimeout(r,3000));const r=await fetch('/api/status?publish_id='+encodeURIComponent(res.publish_id),{credentials:'same-origin'});const j=await r.json();
-  if(j.status==='PUBLISH_COMPLETE'){prog(1);say('Posted! It may take a few minutes to appear on your TikTok profile. See it later in My posts.','ok');photos=[];draw();return;}
+  if(j.status==='PUBLISH_COMPLETE'){prog(1);say('Posted! It may take a few minutes for your post to process and be visible on your TikTok profile.','ok');photos=[];draw();return;}
   if(j.status==='SEND_TO_USER_INBOX'){prog(1);say('Sent! Open the TikTok app and check your inbox notifications to finish and post your carousel.','ok');photos=[];draw();return;}
   if(j.status==='FAILED'){say('TikTok could not process the photos: '+(j.fail_reason||'unknown reason')+'. Please try again.','err');btn.disabled=false;return;}
   say('TikTok is processing your photos…');}
@@ -396,7 +396,7 @@ POSTS = """<main><div class="wrap">
 <p class="lead">Your TikTok account at a glance and how your recent posts are doing. Numbers come from TikTok and update every time you open this page.</p>
 <div class="card"><div class="stats" id="stats"><div><span class="hint">Followers</span><b id="s_f">–</b></div><div><span class="hint">Following</span><b id="s_g">–</b></div><div><span class="hint">Likes</span><b id="s_l">–</b></div><div><span class="hint">Posts</span><b id="s_v">–</b></div></div></div>
 <div class="card"><table><thead><tr><th></th><th>Post</th><th>Date</th><th>Views</th><th>Likes</th><th>Comments</th><th>Shares</th></tr></thead><tbody id="rows"><tr><td colspan="7" class="hint">Loading…</td></tr></tbody></table>
-<p class="hint">Only your public posts are listed. Carry Studio reads these numbers from TikTok when you open this page and does not store them.</p></div>
+<p class="hint">Posts set to “Only me” are not listed. Carry Studio reads these numbers from TikTok when you open this page and does not store them.</p></div>
 </div></main>
 <script>
 const $=s=>document.querySelector(s);const n=v=>v==null?'–':Number(v).toLocaleString();
@@ -406,7 +406,7 @@ fetch('/api/stats',{credentials:'same-origin'}).then(r=>r.json().then(j=>[r.ok,j
  const u=j.user||{};$('#s_f').textContent=n(u.follower_count);$('#s_g').textContent=n(u.following_count);$('#s_l').textContent=n(u.likes_count);$('#s_v').textContent=n(u.video_count);
  if(!(j.videos||[]).length){tb.innerHTML='<tr><td colspan="7" class="hint">No public posts yet.</td></tr>';return;}
  for(const v of j.videos){const tr=document.createElement('tr');const c=[document.createElement('td'),document.createElement('td')];
-  if(v.cover_image_url){const i=document.createElement('img');i.src=v.cover_image_url;i.alt='';c[0].appendChild(i);}
+  const ph=()=>{const p=document.createElement('div');p.className='ph';p.textContent='Photo';return p;};if(v.cover_image_url){const i=document.createElement('img');i.alt='';i.referrerPolicy='no-referrer';i.onerror=()=>i.replaceWith(ph());i.src=v.cover_image_url;c[0].appendChild(i);}else c[0].appendChild(ph());
   const a=document.createElement('a');a.href=v.share_url||'#';a.target='_blank';a.rel='noopener';a.textContent=(v.title||v.video_description||'(no title)').slice(0,80);c[1].appendChild(a);
   tr.append(...c);for(const x of [v.create_time?new Date(v.create_time*1000).toLocaleDateString():'–',n(v.view_count),n(v.like_count),n(v.comment_count),n(v.share_count)]){const td=document.createElement('td');td.textContent=x;tr.appendChild(td);}
   tb.appendChild(tr);}});
