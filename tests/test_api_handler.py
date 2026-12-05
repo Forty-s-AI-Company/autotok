@@ -242,6 +242,15 @@ def test_logout_clears_cookies() -> None:
     assert status == 302 and any(c.startswith("cs_tt=;") and "Max-Age=0" in c for c in cookies)
 
 
+def test_logout_revokes_the_tiktok_token(monkeypatch) -> None:
+    assert handler_mod.revoke_token("") is False
+    seen = []
+    monkeypatch.setattr(handler_mod, "revoke_token", lambda tok: seen.append(tok) or True)
+    with server() as port:
+        status, _, _ = request(port, "GET", "/api/index.py?__path=auth/logout", headers={"Cookie": "cs_tt=tok123"})
+    assert status == 302 and seen == ["tok123"]
+
+
 def test_direct_post_requires_an_explicit_allowed_privacy_choice() -> None:
     urls = ["https://studio.carry-digital-nomad.in.net/blob/w-x/slide_01.jpg"]
     opts = ["SELF_ONLY", "PUBLIC_TO_EVERYONE"]

@@ -131,6 +131,22 @@ def cleanup_stale(now: datetime) -> int:
 # ---------------------------------------------------------------------------
 
 
+def revoke_token(token: str) -> bool:
+    """Sign-out disconnects Carry Studio from the TikTok account (best effort)."""
+    if not token or not CLIENT_SECRET:
+        return False
+    req = urllib.request.Request(
+        f"{TIKTOK_API}/v2/oauth/revoke/",
+        data=urllib.parse.urlencode({"client_key": CLIENT_KEY, "client_secret": CLIENT_SECRET, "token": token}).encode("utf-8"),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.status == 200
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def tiktok_json(method: str, path: str, token: str, payload: dict | None = None) -> dict:
     req = urllib.request.Request(
         TIKTOK_API + path,
@@ -510,6 +526,7 @@ class handler(BaseHTTPRequestHandler):
             return
 
         if route == "auth/logout":
+            revoke_token(self._cookie(TOKEN_COOKIE))
             self._redirect(
                 "/",
                 [
