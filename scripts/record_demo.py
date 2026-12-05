@@ -34,8 +34,8 @@ OVERLAY = r"""
     c.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="#111" stroke="#fff" stroke-width="1.6"/></svg>';
     const cap = document.createElement('div');
     cap.id = '__cap';
-    cap.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);max-width:92%;background:rgba(17,17,17,.86);color:#fff;font:600 17px/1.35 Segoe UI,Arial,sans-serif;padding:9px 16px;border-radius:10px;z-index:2147483646;pointer-events:none;text-align:center';
-    cap.textContent = sessionStorage.getItem('__capText') || '';
+    cap.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);max-width:92%;background:rgba(17,17,17,.86);color:#fff;font:600 17px/1.35 Segoe UI,Arial,sans-serif;padding:9px 16px;border-radius:10px;z-index:2147483646;pointer-events:none;text-align:center';
+    cap.textContent = (Date.now() - (+sessionStorage.getItem('__capAt') || 0) < 8000) ? (sessionStorage.getItem('__capText') || '') : '';
     if (!cap.textContent) cap.style.display = 'none';
     document.documentElement.append(c, cap);
     const x = +sessionStorage.getItem('__cx') || -50, y = +sessionStorage.getItem('__cy') || -50;
@@ -50,7 +50,7 @@ OVERLAY = r"""
       setTimeout(() => r.remove(), 600);
     }, true);
   };
-  window.__setCap = t => { try { sessionStorage.setItem('__capText', t); } catch (_) {}
+  window.__setCap = t => { try { sessionStorage.setItem('__capText', t); sessionStorage.setItem('__capAt', Date.now()); } catch (_) {}
     const cap = document.getElementById('__cap'); if (cap) { cap.textContent = t; cap.style.display = t ? '' : 'none'; } };
   if (document.documentElement) add(); else addEventListener('DOMContentLoaded', add);
 })();
@@ -232,17 +232,15 @@ def run_flow(ctx, page: Page, d: Demo):
 
     # 6. Proof on TikTok
     d.cap("Step 5 · The post on the creator's TikTok profile", 800)
-    page.goto(f"https://www.tiktok.com/@{TEST_ACCOUNT}")
-    page.wait_for_timeout(6000)
-    d.cap("The new photo post is on the profile (set to Only me)", 2500)
-    first = page.locator("[data-e2e='user-post-item'] a, a[href*='/photo/']").first
+    page.goto(f"https://www.tiktok.com/@{TEST_ACCOUNT}", wait_until="domcontentloaded")
+    d.cap("The new photo post is on the profile (set to Only me)", 6000)
+    first = page.locator("[data-e2e='user-post-item']").first
     try:
         first.wait_for(timeout=15000)
-        d.click(first, after=5000)
-        d.cap("The carousel with the title and caption written in Carry Studio", 3500)
-        page.keyboard.press("Escape")
+        d.click(first, after=6000)
+        d.cap("The carousel with the title and caption written in Carry Studio", 4500)
     except PWTimeout:
-        d.cap("The new photo post is on the profile (set to Only me)", 2500)
+        print("POST_OPEN_SKIPPED", flush=True)
 
     # 7. Inbox draft (video.upload)
     page.goto(SITE + "/studio")
